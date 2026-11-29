@@ -45,7 +45,16 @@
     return { chats: [], activeId: null };
   }
   function save() {
-    try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* cota cheia ou bloqueado */ }
+    const write = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); return true; } catch { return false; } };
+    if (write()) return;
+    // Cota cheia: libera espaço tirando as imagens das mensagens mais antigas (a mais recente é mantida).
+    const act = state.chats.find((c) => c.id === state.activeId) || null;
+    const hasImg = (m) => (m.attachments || []).some((a) => a.dataUrl);
+    const newest = act ? [...act.messages].reverse().find(hasImg) : null;
+    const old = [];
+    state.chats.forEach((c) => c.messages.forEach((m) => { if (hasImg(m) && m !== newest) old.push({ c, m }); }));
+    old.sort((a, b) => (a.c.updatedAt || 0) - (b.c.updatedAt || 0));
+    for (const { m } of old) { m.attachments.forEach((a) => { a.dataUrl = null; }); if (write()) return; }
   }
   const active = () => state.chats.find((c) => c.id === state.activeId) || null;
 
@@ -578,19 +587,32 @@
       item.append(remove); el.attachmentList.append(item);
     });
   }
+  // Redimensiona e comprime a imagem antes de anexar: no máximo 1280 px e ~400 KB, com fundo branco
+  // (PNG transparente não vira preto no JPEG). Mantém boa nitidez para a IA ler o conteúdo.
+  const IMAGE_STEPS = [[1280, 0.84], [1280, 0.74], [1024, 0.74], [800, 0.72]];
+  const IMAGE_MAX_CHARS = 420000;
   function imageToDataUrl(file) {
     return new Promise((resolve, reject) => {
-      const reader = new FileReader();
+      const reader = new FileReader();   // data: URL (a política de segurança do site não permite blob:)
       reader.onerror = () => reject(new Error('Não foi possível ler ' + file.name));
       reader.onload = () => {
         const img = new Image();
         img.onerror = () => reject(new Error('Imagem inválida: ' + file.name));
         img.onload = () => {
-          const max = 1600, scale = Math.min(1, max / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(img.width * scale)); canvas.height = Math.max(1, Math.round(img.height * scale));
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', 0.78));
+          const w0 = img.naturalWidth || img.width || 1024, h0 = img.naturalHeight || img.height || 1024;
+          let out = '';
+          for (const [side, quality] of IMAGE_STEPS) {
+            const scale = Math.min(1, side / Math.max(w0, h0));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(w0 * scale)); canvas.height = Math.max(1, Math.round(h0 * scale));
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            out = canvas.toDataURL('image/jpeg', quality);
+            if (out.length <= IMAGE_MAX_CHARS) break;
+          }
+          resolve(out);
         };
         img.src = reader.result;
       };

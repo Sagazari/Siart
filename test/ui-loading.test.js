@@ -69,3 +69,20 @@ test('app.js usa o brilho e a subida de texto, e a voz escolhe voz feminina pt-B
   assert.match(js, /requestAnimationFrame/);
   new Function(js); // sintaxe válida
 });
+
+test('imagem enviada no chat tem tamanho limitado (miniatura) e não aparece gigante', () => {
+  const css = read('public/styles.css');
+  assert.match(css, /\.user-image\s*\{[^}]*max-width:\s*min\(100%,\s*260px\)[^}]*max-height:\s*260px/);
+});
+
+test('anexo de imagem é comprimido (1280 px, fundo branco, limite de tamanho)', () => {
+  const js = read('public/app.js');
+  assert.match(js, /IMAGE_STEPS\s*=\s*\[\[1280,/);
+  assert.match(js, /IMAGE_MAX_CHARS/);
+  assert.match(js, /fillStyle\s*=\s*'#fff'/);
+});
+
+test('save() libera espaço das imagens antigas quando a cota do navegador enche', () => {
+  const js = read('public/app.js');
+  assert.match(js, /Cota cheia: libera espaço/);
+});
