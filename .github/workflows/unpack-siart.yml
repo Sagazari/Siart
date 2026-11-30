@@ -12,26 +12,58 @@ permissions:
 jobs:
   unpack:
     runs-on: ubuntu-latest
+
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
+
       - name: Descompactar ZIP
         run: |
+          set -e
+
           mkdir -p temp
           unzip -o siart-fase1.zip -d temp
-          if [ -d "temp/siart" ]; then
-            cp -a temp/siart/. .
-          else
-            cp -a temp/. .
+
+          if [ ! -d "temp/siart" ]; then
+            echo "ERRO: pasta siart não encontrada."
+            exit 1
           fi
+
+          echo "Copiando arquivos para a raiz..."
+          cp -av temp/siart/. .
+
           rm -rf temp
-          rm -f siart-fase1.zip
+
+          echo "Verificando arquivos copiados:"
+          ls -la
+          echo "Versão do projeto:"
+          cat package.json
+
       - name: Salvar alterações
         run: |
+          set -e
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add -A
+
+          echo "Alterações detectadas:"
+          git diff --cached --stat
+
           if ! git diff --cached --quiet; then
-            git commit -m "Descompacta projeto Siart [skip ci]"
+            git commit -m "Atualiza projeto Siart [skip ci]"
+            git push
+          else
+            echo "ATENÇÃO: Git não detectou diferenças nos arquivos."
+          fi
+
+      - name: Remover ZIP
+        run: |
+          rm -f siart-fase1.zip
+          git add -A
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Remove ZIP processado [skip ci]"
             git push
           fi
