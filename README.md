@@ -156,3 +156,25 @@ Não há pesquisa web integrada ao agente, conectores externos/MCP, automação 
 - **Identidade:** Siart, criada pela Velroc, fundada por Sagaz e Knx. Não revela nem inventa detalhes do modelo interno.
 - **Sites profissionais:** roteiro completo (brief, tokens, estrutura de landing, acabamento, código em arquivos pequenos) e `review_website` com avisos de qualidade (placeholders, links mortos, emoji como ícone, foco visível, movimento reduzido, CSS curto, poucas seções).
 - Botão **Tentar novamente** em respostas com erro, botão de **ir ao fim** durante a rolagem e **Esc** para parar a resposta.
+
+## Siart AI 1.7.0 — contas, planos, Elysium e Siart Code
+
+- **Login com Google** com tela própria: fundo de retângulos coloridos em movimento (quebra-cabeça) e fade preto embaixo. Fluxo OAuth no servidor (sem script externo, o CSP continua rígido). Sessão em cookie assinado e HttpOnly; cada conta tem a própria pasta de projetos.
+- **Escolha de plano** logo após o primeiro login (abre já no **Pro**), com Mensal/Anual:
+
+| Plano | Mensal | Anual | Libera |
+|---|---|---|---|
+| Free | grátis | grátis | Moyenne e Basse (como era antes) |
+| Pro | US$ 14,99 | US$ 52,99 | + Absoluty GTI |
+| Super | US$ 51,99 | US$ 240,99 | + Elysium |
+| Ultra | US$ 174,99 | US$ 730,99 | + Siart Code, 2x tokens por resposta, conversas mais longas |
+
+- O plano é conferido **no servidor** a cada mensagem (HTTP 403 `plan_required`); a interface só mostra o cadeado.
+- **Elysium** (`src/elysium.js`): doutrina de engenharia e design baseada em Apple, Stripe, Linear, Vercel, Figma, Notion, Raycast, OpenAI, Framer e Gemini, com 32 mil tokens de resposta e até 8 passos de ferramentas. É uma instrução de sistema sobre o melhor modelo configurado; a qualidade final depende dos modelos/chaves que você usa (`TIER_ELYSIUM`).
+- **Siart Code** (Ultra): agente com ferramentas do GitHub (`gh_list_repos`, `gh_get_tree`, `gh_read_file`, `gh_commit_files`, `gh_open_pr`). O cliente conecta um token em Configurações; ele fica criptografado (AES-256-GCM). Só grava em branches `siart/...` e abre Pull Request; gravar na branch principal exige pedido explícito.
+- **Kiwify:** crie 6 ofertas (Pro, Super e Ultra, mensal e anual), coloque os links em `KIWIFY_LINK_*`, cadastre o webhook `https://SEU-DOMINIO/api/kiwify/webhook` com o token em `KIWIFY_WEBHOOK_TOKEN` e informe os IDs dos produtos em `KIWIFY_PRODUCT_MAP`. Compra aprovada/renovada libera o plano (35 dias no mensal, 400 no anual); reembolso e chargeback voltam ao Free; cancelamento mantém até o fim do período. **Faça uma compra de teste** para conferir o formato real do webhook.
+- **Configurações** (duas abas): *Geral* (conta, tema escuro/claro/sistema, prompt, voz, GitHub) e *Legal e suporte* (Termos de Serviço, Privacidade, Cookies, gerenciar cookies, comprar planos, reembolso, cancelamento, solicitar suporte e link da Fornecedora). Textos em `public/legal/` — **são modelos: revise com um advogado e inclua CNPJ/razão social**.
+- **Efeito de onda** no clique (como o do ChatGPT) e fim do quadrado azul de toque; **favicon e ícones do app** (SVG, ICO, PNG, Apple, manifesto) com a lua da Siart.
+- Sem Google configurado e fora de produção, o app abre como antes (modo local). Em `NODE_ENV=production` o login é obrigatório.
+- Pedidos de suporte ficam em `DATA_DIR/support/`; usuários em `DATA_DIR/users/`.
+

@@ -8,6 +8,9 @@ const { createWorkspace, purgeIdle, WorkspaceError, LIMITS } = require('./worksp
 const { runAgent, createHealth } = require('./agent');
 const { buildProviders, buildTiers, tierAvailable } = require('./providers');
 const auth = require('./auth');
+const { createAccounts, EMAIL_RE } = require('./accounts');
+const { PLANS, PRICES, PLAN_ORDER, canUseTier, requiredPlan, effectivePlan } = require('./plans');
+const { whoami } = require('./github');
 
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MIME = {
@@ -15,7 +18,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.md': 'text/plain; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.xml': 'application/xml; charset=utf-8',
-  '.pdf': 'application/pdf',
+  '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json',
 };
 const MAX_CHAT_BODY = 12 * 1024 * 1024;
 const MAX_FILE_BODY = 700 * 1024;
@@ -24,7 +27,22 @@ function loadConfig(env = process.env) {
   const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
   const tiers = buildTiers(env, (tier, bad) => console.warn(JSON.stringify({ level: 'warn', event: 'invalid_tier_entry', tier, entry: bad })));
   const defaultTier = tiers[String(env.DEFAULT_TIER || '').toLowerCase()] ? String(env.DEFAULT_TIER).toLowerCase() : 'moyenne';
+  const production = env.NODE_ENV === 'production';
+  const devLogin = env.ALLOW_DEV_LOGIN === '1' && !production;
+  const googleReady = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+  const kiwifyLinks = {};
+  for (const plan of ['pro', 'super', 'ultra']) for (const period of ['monthly', 'yearly']) {
+    const v = env[`KIWIFY_LINK_${plan.toUpperCase()}_${period.toUpperCase()}`];
+    if (v && /^https:\/\//.test(v)) kiwifyLinks[`${plan}_${period}`] = v;
+  }
   return {
+    env,
+    // Contas ligadas quando há Google configurado, login de desenvolvimento ou produção (em produção nunca fica aberto).
+    accounts: env.ACCOUNTS === '0' && !production ? false : (googleReady || devLogin || production),
+    production, devLogin, kiwifyLinks,
+    publicUrl: String(env.PUBLIC_URL || '').replace(/\/+$/, ''),
+    supplierUrl: env.SUPPLIER_URL || 'https://www.nairboinc.workers.dev',
+    supportEmail: env.SUPPORT_EMAIL || 'nairboinc@gmail.com',
     port: num(env.PORT, 3000),
     providers: buildProviders(env),
     tiers,
@@ -39,9 +57,6 @@ function loadConfig(env = process.env) {
     maxToolSteps: Math.min(num(env.MAX_TOOL_STEPS, 4), 4),
     dataDir: path.resolve(env.DATA_DIR || path.join(process.cwd(), 'data')),
     accessCode: env.ACCESS_CODE || '',
-    googleClientId: env.GOOGLE_CLIENT_ID || '',
-    googleClientSecret: env.GOOGLE_CLIENT_SECRET || '',
-    googleRedirectUri: env.GOOGLE_REDIRECT_URI || '',
     retentionDays: num(env.RETENTION_DAYS, 30),
     maxConversations: Math.min(num(env.MAX_CONVERSATIONS, 30), 500),
     maxMessages: Math.min(num(env.MAX_MESSAGES_PER_CONVERSATION, 40), 200),
@@ -105,6 +120,7 @@ function createServer(cfg = loadConfig()) {
   const apiLimiter = createRateLimiter({ max: cfg.apiRateMax, windowMs: cfg.rateWindowMs });
   const loginLimiter = createRateLimiter({ max: 10, windowMs: 5 * 60_000 });
   const health = createHealth();
+  const accounts = cfg.accounts ? createAccounts({ dataDir: cfg.dataDir, env: cfg.env || process.env, log }) : null;
   const workspaces = new Map();
   const tokenToClient = new Map();
   const clientToToken = new Map();
@@ -133,30 +149,13 @@ function createServer(cfg = loadConfig()) {
     }
     return req.socket.remoteAddress || 'unknown';
   };
-  const googleEnabled = Boolean(cfg.googleClientId && cfg.googleClientSecret && cfg.googleRedirectUri);
-  const googleSessionSecret = cfg.googleClientSecret || cfg.accessCode || 'siart-development-session-secret';
-  const signGoogleSession = (payload) => {
-    const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    const sig = crypto.createHmac('sha256', googleSessionSecret).update(data).digest('base64url');
-    return `${data}.${sig}`;
-  };
-  const validGoogleSession = (value) => {
-    if (!value || !googleEnabled) return false;
-    const [data, sig] = String(value).split('.');
-    if (!data || !sig) return false;
-    const expected = crypto.createHmac('sha256', googleSessionSecret).update(data).digest();
-    let actual; try { actual = Buffer.from(sig, 'base64url'); } catch { return false; }
-    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return false;
-    try { const payload = JSON.parse(Buffer.from(data, 'base64url').toString()); return payload.exp > Date.now(); } catch { return false; }
-  };
-  const isAuthed = (req) => {
-    const cookies = auth.parseCookies(req.headers.cookie);
-    if (googleEnabled && validGoogleSession(cookies.siart_google)) return true;
-    if (cfg.accessCode) return auth.safeEqual(cookies.siart_auth || '', auth.sessionValue(cfg.accessCode));
-    return !googleEnabled;
-  };
+  const sessionEmail = (req) => (accounts ? accounts.verifySession(auth.parseCookies(req.headers.cookie).siart_session) : null);
+  const isAuthed = (req) => (accounts ? Boolean(sessionEmail(req)) : (!cfg.accessCode || auth.safeEqual(auth.parseCookies(req.headers.cookie).siart_auth || '', auth.sessionValue(cfg.accessCode))));
+  const clearSession = (req, res) => { auth.appendCookie(res, auth.serializeCookie('siart_session', '', { secure: isHttps(req), maxAge: 0 })); };
+  const baseUrl = (req) => cfg.publicUrl || `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`;
 
   function identify(req, res) {
+    if (accounts) { const e = sessionEmail(req); if (e) return accounts.clientIdFor(e); }
     let cid = auth.parseCookies(req.headers.cookie).siart_cid;
     if (!auth.isClientId(cid)) {
       cid = auth.newClientId();
@@ -173,15 +172,27 @@ function createServer(cfg = loadConfig()) {
   }
 
   // ---------- Chat (SSE) ----------
-  async function handleChat(req, res, cid) {
+  async function handleChat(req, res, cid, email) {
     const body = await readJson(req, res, MAX_CHAT_BODY);
     if (!body) return;
-    const v = validateChat(body, { ...CHAT_LIMITS, maxMessages: cfg.maxMessages, maxTotalChars: 120000 });
+    const user = accounts && email ? accounts.getUser(email) : null;
+    const plan = accounts ? effectivePlan(user) : 'ultra';
+    const planCfg = accounts ? PLANS[plan] : null;
+    const v = validateChat(body, { ...CHAT_LIMITS, maxMessages: (planCfg && planCfg.maxMessages) || cfg.maxMessages, maxTotalChars: planCfg ? planCfg.maxTotalChars : 120000 });
     if (!v.ok) return sendJson(res, 400, { error: v.error });
     let tier = cfg.tiers[cfg.defaultTier];
     if (body.tier !== undefined) {
       tier = typeof body.tier === 'string' ? cfg.tiers[body.tier] : null;
       if (!tier) return sendJson(res, 400, { error: 'Nível de IA desconhecido.' });
+    }
+    let runTier = tier, ghToken = '';
+    if (accounts) {
+      if (!canUseTier(plan, tier.id)) {
+        const need = requiredPlan(tier.id);
+        return sendJson(res, 403, { error: `O modelo ${tier.name} faz parte do plano ${PLANS[need].name}.`, code: 'plan_required', plan: need });
+      }
+      runTier = { ...tier, maxTokens: Math.min(65536, Math.round(tier.maxTokens * planCfg.tokenMult)) };
+      if (tier.githubTools) ghToken = accounts.getGithubToken(email);
     }
     if (!tierAvailable(tier, cfg.providers)) {
       return sendJson(res, 503, { error: `Nenhum provedor está configurado para ${tier.label}. Defina ao menos uma chave de API no servidor.` });
@@ -203,7 +214,7 @@ function createServer(cfg = loadConfig()) {
 
     send('task.started', { tier: tier.id });
     try {
-      await runAgent({ cfg, tier, messages: v.messages, userInstructions: typeof body.instructions === 'string' ? body.instructions.slice(0, 3000) : '', voice: body.voice === true, ws: cfg.toolsEnabled && tier.tools ? getWs(cid) : null, send, signal: ac.signal, log, taskId, health });
+      await runAgent({ cfg, tier: runTier, githubToken: ghToken, messages: v.messages, userInstructions: typeof body.instructions === 'string' ? body.instructions.slice(0, 3000) : '', voice: body.voice === true, ws: cfg.toolsEnabled && tier.tools ? getWs(cid) : null, send, signal: ac.signal, log, taskId, health });
       send('message.completed');
       send('task.completed');
     } catch (err) {
@@ -325,50 +336,90 @@ function createServer(cfg = loadConfig()) {
       if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
       if (pathname === '/health') return sendJson(res, 200, { status: 'ok' });
-      if (pathname === '/auth/google' && req.method === 'GET') {
-        if (!googleEnabled) return sendJson(res, 503, { error: 'Login Google ainda não foi configurado no Render.' });
-        const state = crypto.randomBytes(24).toString('hex');
-        auth.appendCookie(res, `siart_oauth_state=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${isHttps(req) ? '; Secure' : ''}`);
-        const params = new URLSearchParams({ client_id: cfg.googleClientId, redirect_uri: cfg.googleRedirectUri, response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account' });
-        res.writeHead(302, { Location: `https://accounts.google.com/o/oauth2/v2/auth?${params}` }); return res.end();
-      }
-      if (pathname === '/auth/google/callback' && req.method === 'GET') {
-        if (!googleEnabled) return sendJson(res, 503, { error: 'Login Google ainda não foi configurado no Render.' });
-        const cookies = auth.parseCookies(req.headers.cookie);
-        const code = url.searchParams.get('code'); const state = url.searchParams.get('state');
-        if (!code || !state || !cookies.siart_oauth_state || !auth.safeEqual(state, cookies.siart_oauth_state)) return sendJson(res, 400, { error: 'Não foi possível validar o retorno do Google. Tente novamente.' });
-        const tokenResponse = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: cfg.googleClientId, client_secret: cfg.googleClientSecret, redirect_uri: cfg.googleRedirectUri, grant_type: 'authorization_code' }), signal: AbortSignal.timeout(12000) });
-        const tokenData = await tokenResponse.json().catch(() => ({}));
-        if (!tokenResponse.ok || !tokenData.access_token) return sendJson(res, 401, { error: 'O Google não autorizou o login. Confira as credenciais e a URI de redirecionamento no Render.' });
-        const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: `Bearer ${tokenData.access_token}` }, signal: AbortSignal.timeout(12000) });
-        const profile = await profileResponse.json().catch(() => ({}));
-        if (!profileResponse.ok || !profile.sub || !profile.email || profile.email_verified !== true) return sendJson(res, 401, { error: 'Não foi possível confirmar sua conta Google.' });
-        const session = signGoogleSession({ sub: profile.sub, email: profile.email, name: profile.name || '', exp: Date.now() + 30 * 86400000 });
-        auth.appendCookie(res, `siart_google=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isHttps(req) ? '; Secure' : ''}`);
-        auth.appendCookie(res, `siart_oauth_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isHttps(req) ? '; Secure' : ''}`);
-        res.writeHead(302, { Location: '/' }); return res.end();
-      }
       if (pathname.startsWith('/preview/')) {
         if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Método não permitido.' });
         return handlePreview(req, res, pathname);
       }
 
+      if (accounts && pathname.startsWith('/auth/')) {
+        if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método não permitido.' });
+        const secure = isHttps(req);
+        if (pathname === '/auth/google') {
+          if (!accounts.googleConfigured) { res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Login com Google ainda não configurado (GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET).'); }
+          const rl = loginLimiter.check(clientIp(req));
+          if (!rl.allowed) { res.writeHead(302, { Location: '/?login=wait' }); return res.end(); }
+          const nonce = crypto.randomBytes(16).toString('hex');
+          auth.appendCookie(res, auth.serializeCookie('siart_oauth', accounts.signState(nonce), { secure, maxAge: 600 }));
+          res.writeHead(302, { Location: accounts.googleAuthUrl({ redirectUri: `${baseUrl(req)}/auth/google/callback`, state: nonce }) });
+          return res.end();
+        }
+        if (pathname === '/auth/google/callback') {
+          const back = (q) => { res.writeHead(302, { Location: `/?login=${q}` }); res.end(); };
+          auth.appendCookie(res, auth.serializeCookie('siart_oauth', '', { secure, maxAge: 0 }));
+          if (url.searchParams.get('error')) return back('cancelled');
+          const code = url.searchParams.get('code') || '', st = url.searchParams.get('state') || '';
+          if (!code || !accounts.checkState(auth.parseCookies(req.headers.cookie).siart_oauth, st)) return back('error');
+          try {
+            const g = await accounts.googleExchange(code, `${baseUrl(req)}/auth/google/callback`);
+            const u = accounts.upsertUser(g);
+            auth.appendCookie(res, auth.serializeCookie('siart_session', accounts.signSession(u.email), { secure, maxAge: 30 * 86400 }));
+            res.writeHead(302, { Location: '/' }); return res.end();
+          } catch (e) { log({ level: 'warn', event: 'google_login_failed', message: e.message }); return back('error'); }
+        }
+        return sendJson(res, 404, { error: 'Não encontrado.' });
+      }
+
       if (pathname.startsWith('/api/')) {
         const authed = isAuthed(req);
         if (pathname === '/api/status' && req.method === 'GET') {
+          const email = sessionEmail(req);
+          const user = accounts && email ? accounts.getUser(email) : null;
+          const plan = accounts ? effectivePlan(user) : 'ultra';
           const tiers = Object.values(cfg.tiers).map((t) => ({
             id: t.id, name: t.name, version: t.version, label: t.label, description: t.description,
             available: tierAvailable(t, cfg.providers), tools: cfg.toolsEnabled && t.tools,
+            plan: requiredPlan(t.id), locked: accounts ? !canUseTier(plan, t.id) : false,
             providers: [...new Set(t.chain.filter((c) => cfg.providers[c.provider].apiKey).map((c) => cfg.providers[c.provider].name))],
           }));
+          const meta = {
+            accounts: Boolean(accounts), supplierUrl: cfg.supplierUrl, supportEmail: cfg.supportEmail,
+            login: accounts ? { google: accounts.googleConfigured, dev: cfg.devLogin } : null,
+          };
+          if (accounts && !user) return sendJson(res, 200, { ...meta, locked: true, ready: true, tiers: [], defaultTier: cfg.defaultTier });
+          const pc = accounts ? PLANS[plan] : null;
           return sendJson(res, 200, {
-            ready: tiers.some((t) => t.available), locked: !authed, oauthEnabled: googleEnabled, accessCodeEnabled: Boolean(cfg.accessCode), tools: cfg.toolsEnabled, tiers, defaultTier: cfg.defaultTier,
-            limits: { maxConversations: cfg.maxConversations, maxMessages: cfg.maxMessages },
+            ...meta, ready: tiers.some((t) => t.available), locked: !authed, tools: cfg.toolsEnabled, tiers, defaultTier: cfg.defaultTier,
+            limits: { maxConversations: cfg.maxConversations, maxMessages: (pc && pc.maxMessages) || cfg.maxMessages },
+            ...(user ? {
+              account: { email: user.email, name: user.name, picture: user.picture, plan, planUntil: user.planUntil || 0, period: user.period, canceled: Boolean(user.canceled), github: user.github ? { login: user.github.login } : null },
+              needsPlanPick: plan === 'free' && !user.planChosen,
+              pricing: { order: PLAN_ORDER, prices: PRICES, checkout: Object.fromEntries(Object.keys(cfg.kiwifyLinks).map((k) => [k, true])) },
+            } : {}),
           });
         }
         if (req.method !== 'GET' && !originAllowed(req)) return sendJson(res, 403, { error: 'Origem não permitida.' });
 
-        if (pathname === '/api/login' && req.method === 'POST') {
+        if (accounts && pathname === '/api/kiwify/webhook' && req.method === 'POST') {
+          let raw; try { raw = await readBody(req, 200 * 1024); } catch { return sendJson(res, 413, { error: 'Corpo grande demais.' }); }
+          if (!accounts.kiwifyConfigured) return sendJson(res, 503, { error: 'Webhook da Kiwify não configurado.' });
+          const sig = url.searchParams.get('signature') || req.headers['x-kiwify-signature'] || '';
+          if (!accounts.verifyKiwifySignature(raw, sig)) { log({ level: 'warn', event: 'kiwify_bad_signature' }); return sendJson(res, 401, { error: 'Assinatura inválida.' }); }
+          let payload; try { payload = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'JSON inválido.' }); }
+          const r = accounts.applyKiwify(payload);
+          log({ event: 'kiwify_webhook', ok: r.ok, type: r.type || r.ignored || r.reason, plan: r.plan });
+          return sendJson(res, 200, { ok: true });
+        }
+        if (accounts && pathname === '/api/dev-login' && req.method === 'POST') {
+          if (!cfg.devLogin) return sendJson(res, 404, { error: 'Não encontrado.' });
+          const b = await readJson(req, res, 2048); if (!b) return;
+          if (typeof b.email !== 'string' || !EMAIL_RE.test(b.email)) return sendJson(res, 400, { error: 'E-mail inválido.' });
+          const u = accounts.upsertUser({ email: b.email, name: String(b.name || b.email.split('@')[0]) });
+          auth.appendCookie(res, auth.serializeCookie('siart_session', accounts.signSession(u.email), { secure: isHttps(req), maxAge: 30 * 86400 }));
+          return sendJson(res, 200, { ok: true });
+        }
+        if (accounts && pathname === '/api/logout' && req.method === 'POST') { clearSession(req, res); return sendJson(res, 200, { ok: true }); }
+
+        if (!accounts && pathname === '/api/login' && req.method === 'POST') {
           const rl = loginLimiter.check(clientIp(req));
           if (!rl.allowed) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde alguns minutos.' }, { 'Retry-After': String(rl.retryAfter) });
           const b = await readJson(req, res, 2048);
@@ -381,12 +432,43 @@ function createServer(cfg = loadConfig()) {
         if (!authed) return sendJson(res, 401, { error: 'Acesso restrito. Informe o código de acesso.', code: 'auth_required' });
         const cid = identify(req, res);
         const ip = clientIp(req);
+        const email = sessionEmail(req);
+
+        if (accounts && email) {
+          const user = accounts.getUser(email);
+          if (!user) { clearSession(req, res); return sendJson(res, 401, { error: 'Sessão expirada.', code: 'auth_required' }); }
+          if (pathname === '/api/plan/choose' && req.method === 'POST') {
+            const b = await readJson(req, res, 2048); if (!b) return;
+            if (b.plan === 'free') { user.planChosen = true; accounts.saveUser(user); return sendJson(res, 200, { ok: true }); }
+            if (!['pro', 'super', 'ultra'].includes(b.plan) || !['monthly', 'yearly'].includes(b.period)) return sendJson(res, 400, { error: 'Plano inválido.' });
+            const link = cfg.kiwifyLinks[`${b.plan}_${b.period}`];
+            if (!link) return sendJson(res, 503, { error: 'O pagamento deste plano ainda não foi configurado.' });
+            const u = new URL(link); u.searchParams.set('email', user.email);
+            return sendJson(res, 200, { ok: true, url: u.toString() });
+          }
+          if (pathname === '/api/github' && req.method === 'POST') {
+            if (!PLANS[effectivePlan(user)].siartCode) return sendJson(res, 403, { error: 'O Siart Code faz parte do plano Ultra.', code: 'plan_required', plan: 'ultra' });
+            const b = await readJson(req, res, 4096); if (!b) return;
+            if (typeof b.token !== 'string' || !/^[A-Za-z0-9_-]{20,255}$/.test(b.token.trim())) return sendJson(res, 400, { error: 'Token do GitHub inválido.' });
+            try { const me = await whoami(b.token.trim()); accounts.setGithub(email, b.token.trim(), me.login); return sendJson(res, 200, { ok: true, login: me.login }); }
+            catch { return sendJson(res, 400, { error: 'O GitHub não aceitou esse token. Confira o token e as permissões (repo).' }); }
+          }
+          if (pathname === '/api/github' && req.method === 'DELETE') { accounts.clearGithub(email); return sendJson(res, 200, { ok: true }); }
+          if (pathname === '/api/support' && req.method === 'POST') {
+            const rl = loginLimiter.check(`support:${ip}`);
+            if (!rl.allowed) return sendJson(res, 429, { error: 'Muitos pedidos. Tente mais tarde.' });
+            const b = await readJson(req, res, 8192); if (!b) return;
+            const subject = typeof b.subject === 'string' ? b.subject.trim() : '', message = typeof b.message === 'string' ? b.message.trim() : '';
+            if (subject.length < 3 || message.length < 10) return sendJson(res, 400, { error: 'Descreva o assunto e a mensagem (mínimo de 10 caracteres).' });
+            return sendJson(res, 200, { ok: true, id: accounts.saveSupport(user.email, subject, message) });
+          }
+        }
 
         if (pathname === '/api/chat') {
           if (req.method !== 'POST') return sendJson(res, 405, { error: 'Método não permitido.' }, { Allow: 'POST' });
           const rl = chatLimiter.check(ip);
           if (!rl.allowed) return sendJson(res, 429, { error: 'Muitas requisições. Aguarde um pouco.' }, { 'Retry-After': String(rl.retryAfter) });
-          return await handleChat(req, res, cid);
+          return await handleChat(req, res, cid, sessionEmail(req));
         }
         const rl = apiLimiter.check(ip);
         if (!rl.allowed) return sendJson(res, 429, { error: 'Muitas requisições. Aguarde um pouco.' }, { 'Retry-After': String(rl.retryAfter) });

@@ -3,6 +3,8 @@
 // IDs de modelo conferidos na documentação de cada provedor em 24/11/2026. Catálogos mudam com frequência:
 // por isso tudo é configurável por variáveis TIER_* e o servidor avisa no log quando um modelo não aparece na lista.
 
+const { ELYSIUM_PROMPT, CODE_PROMPT } = require('./elysium');
+
 const PROVIDER_DEFS = {
   sambanova: { name: 'SambaNova', envKeys: ['SAMBANOVA_API_KEY'], envBase: 'SAMBANOVA_BASE_URL', base: 'https://api.sambanova.ai/v1', tokenParam: 'max_tokens' },
   groq: { name: 'Groq', envKeys: ['GROQ_API_KEY'], envBase: 'GROQ_BASE_URL', base: 'https://api.groq.com/openai/v1', tokenParam: 'max_completion_tokens' },
@@ -17,6 +19,18 @@ const TIER_DEFS = {
     description: 'Absoluty Grand Technical Intelligence: nível de maior capacidade, com raciocínio alto e ferramentas para tarefas técnicas e complexas.',
     chain: 'gemini:gemini-2.5-pro,groq:openai/gpt-oss-120b,openrouter:nvidia/nemotron-3-ultra-550b-a55b:free,sambanova:gpt-oss-120b',
     temperature: 0.3, maxTokens: 16384, effort: 'high', tools: true, firstByteMs: 25_000,
+  },
+  elysium: {
+    name: 'Elysium', version: '1.0',
+    description: 'O nível mais alto da Siart: doutrina de engenharia e design baseada em Apple, Stripe, Linear, Vercel, Figma, Notion, Raycast, OpenAI, Framer e Gemini, com orçamento de resposta e de ferramentas muito maiores.',
+    chain: 'gemini:gemini-2.5-pro,groq:openai/gpt-oss-120b,openrouter:nvidia/nemotron-3-ultra-550b-a55b:free,sambanova:gpt-oss-120b',
+    temperature: 0.2, maxTokens: 32768, effort: 'high', tools: true, firstByteMs: 45_000, toolSteps: 8, systemExtra: ELYSIUM_PROMPT,
+  },
+  siartcode: {
+    name: 'Siart Code', version: '1.0',
+    description: 'Agente de engenharia do plano Ultra: faz tudo com o poder do Elysium e trabalha direto no seu GitHub (branch, commits e Pull Request).',
+    chain: 'gemini:gemini-2.5-pro,groq:openai/gpt-oss-120b,openrouter:nvidia/nemotron-3-ultra-550b-a55b:free,sambanova:gpt-oss-120b',
+    temperature: 0.2, maxTokens: 32768, effort: 'high', tools: true, firstByteMs: 45_000, toolSteps: 12, githubTools: true, systemExtra: `${ELYSIUM_PROMPT}\n\n${CODE_PROMPT}`,
   },
   moyenne: {
     name: 'Moyenne', version: '1',

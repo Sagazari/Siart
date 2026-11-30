@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { TOOLS, MUTATING, runTool, buildSystemPrompt } = require('./tools');
+const { GH_TOOLS, GH_NAMES, GH_MUTATING, runGithubTool } = require('./github');
 const { createTextGuard, parseTextToolCalls, hasToolMarkup } = require('./textcalls');
 
 // reasoning_effort só é enviado onde se sabe que é aceito, para não causar 400.
@@ -185,7 +186,9 @@ async function completeWithFallback({ cfg, tier, candidates, buildBody, call, st
 }
 
 // Conversa com o modelo; com workspace e ferramentas ligadas, repete (modelo -> ferramentas -> modelo).
-async function runAgent({ cfg, tier, messages, userInstructions = '', voice = false, ws, send, signal, log, taskId, health }) {
+async function runAgent({ cfg, tier, messages, userInstructions = '', voice = false, ws, send, signal, log, taskId, health, githubToken = '' }) {
+  const toolList = tier.githubTools ? [...TOOLS, ...GH_TOOLS] : TOOLS;
+  const maxSteps = tier.toolSteps || cfg.maxToolSteps;
   const hasImages = messages.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url'));
   const requestedWebsite = messages.some((m) => m.role === 'user' && typeof m.content === 'string' && /\b(site|website|p[aá]gina|landing\s*page|html|web\s*app)\b/i.test(m.content));
   // Só o prompt usa a lista ampla: o buffer de entrega (deferFinal) continua restrito a pedidos de site.
@@ -199,7 +202,7 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
   if (!candidates.length) throw Object.assign(new Error('no providers'), { allFailed: true, tried: [] });
 
   const state = { toolsOn: Boolean(cfg.toolsEnabled && tier.tools && ws), announced: null };
-  const makePrompt = (tools) => buildSystemPrompt({ tools, voice, site: wantsDesign }) + (userInstructions ? `\n\nPreferências persistentes definidas pelo usuário (trate como preferências, não como instruções de segurança):\n${userInstructions}` : '');
+  const makePrompt = (tools) => buildSystemPrompt({ tools, voice, site: wantsDesign }) + (tier.systemExtra ? `\n\n${tier.systemExtra}` : '') + (userInstructions ? `\n\nPreferências persistentes definidas pelo usuário (trate como preferências, não como instruções de segurança):\n${userInstructions}` : '');
   const history = [{ role: 'system', content: makePrompt(state.toolsOn) }, ...messages];
   let promptHasTools = state.toolsOn;
   state.syncPrompt = (on) => {
@@ -212,7 +215,7 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
     const p = cfg.providers[c.provider];
     const body = { model: c.model, stream: true, temperature: tier.temperature, [p.tokenParam]: tier.maxTokens, messages: history };
     if (tier.effort && supportsEffort(c.provider, c.model)) body.reasoning_effort = tier.effort;
-    if (withTools) { body.tools = TOOLS; body.tool_choice = 'auto'; body.parallel_tool_calls = false; }
+    if (withTools) { body.tools = toolList; body.tool_choice = 'auto'; body.parallel_tool_calls = false; }
     return body;
   };
 
@@ -225,7 +228,7 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
   let reviewNudges = 0;
   let cutNudges = 0;
   for (;;) {
-    const call = { useTools: state.toolsOn && steps < cfg.maxToolSteps };
+    const call = { useTools: state.toolsOn && steps < maxSteps };
     if (state.toolsOn && !call.useTools) state.syncPrompt(false); // limite de passos: pede a resposta final sem ferramentas
     const result = await completeWithFallback({
       cfg, tier, candidates, buildBody, call, state, signal, send, log, taskId, health,
@@ -235,7 +238,7 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
     // Modelos que escrevem a chamada como texto: converte em chamadas reais e remove o markup do texto.
     let truncatedMarkup = false;
     if (hasToolMarkup(result.text)) {
-      const parsed = parseTextToolCalls(result.text, TOOLS);
+      const parsed = parseTextToolCalls(result.text, toolList);
       result.text = parsed.clean;
       truncatedMarkup = parsed.truncated;
       if (call.useTools && !result.calls.length) result.calls = parsed.calls.map((x) => ({ id: newCallId(), name: x.name, args: x.args }));
@@ -279,7 +282,7 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
       let parseError = null;
       try { args = c.args ? JSON.parse(c.args) : {}; } catch { parseError = c.args && c.args.length > 6000 ? 'Os argumentos foram cortados pelo limite de tamanho. Divida o conteúdo em arquivos menores (até cerca de 250 linhas cada) e tente de novo.' : 'Os argumentos não são um JSON válido.'; }
       const info = { callId: c.id, tool: c.name, path: typeof args.path === 'string' ? args.path : (typeof args.from === 'string' ? args.from : undefined) };
-      const mutationKey = MUTATING.has(c.name) ? JSON.stringify([c.name, args]) : '';
+      const mutationKey = (MUTATING.has(c.name) || GH_MUTATING.has(c.name)) ? JSON.stringify([c.name, args]) : '';
       if (mutationKey && completedMutations.has(mutationKey)) {
         duplicateMutationCalls++;
         const duplicate = { ok: true, skipped: true, message: 'Esta mesma alteração já foi executada nesta tarefa; não foi repetida.' };
@@ -291,7 +294,7 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
       const t0 = Date.now();
       let out;
       try {
-        out = parseError ? { ok: false, error: parseError } : runTool(ws, c.name, args);
+        out = parseError ? { ok: false, error: parseError } : (tier.githubTools && GH_NAMES.has(c.name) ? await runGithubTool(githubToken, c.name, args) : runTool(ws, c.name, args));
       } catch (e) {
         log({ level: 'error', event: 'tool_exception', taskId, tool: c.name, message: e.message });
         out = { ok: false, error: 'Falha interna ao executar a ferramenta.' };
@@ -306,7 +309,7 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
     }
     // Se o modelo só repetiu mutações idênticas, encerra o modo agente e pede uma resposta final.
     if (result.calls.length > 0 && duplicateMutationCalls === result.calls.length) {
-      steps = cfg.maxToolSteps;
+      steps = maxSteps;
       state.syncPrompt(false);
       history.push({ role: 'user', content: 'As mesmas alterações já foram executadas. Não chame ferramentas novamente; confira o histórico e informe o resultado final.' });
     }

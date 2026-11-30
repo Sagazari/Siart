@@ -495,19 +495,24 @@
     if (ui.modelPanel) { ui.modelPanel.hidden = true; ui.modelToggle?.setAttribute('aria-expanded', 'false'); }
   }
   function renderTiers(defaultId) {
-    const avail = tiers.filter((t) => t.available);
-    if (!tiers.some((t) => t.id === tierId && t.available)) tierId = (avail.find((t) => t.id === defaultId) || avail[0] || {}).id || null;
+    const avail = tiers.filter((t) => t.available && !t.locked);
+    if (!tiers.some((t) => t.id === tierId && t.available && !t.locked)) tierId = (avail.find((t) => t.id === defaultId) || avail[0] || {}).id || null;
     ui.tiers.textContent = '';
     tiers.forEach((t) => {
       const label = document.createElement('label');
       label.className = 'tier';
       if (!t.available) label.title = 'Nenhum provedor configurado para este nível';
       const input = document.createElement('input');
-      input.type = 'radio'; input.name = 'tier'; input.value = t.id; input.checked = t.id === tierId; input.disabled = !t.available;
-      input.addEventListener('change', () => selectTier(t.id));
+      input.type = 'radio'; input.name = 'tier'; input.value = t.id; input.checked = t.id === tierId && !t.locked; input.disabled = !t.available;
+      if (t.locked) label.classList.add('locked');
+      input.addEventListener('change', () => {
+        if (t.locked) { input.checked = false; const cur = ui.tiers.querySelector('input[value="' + tierId + '"]'); if (cur) cur.checked = true; window.dispatchEvent(new CustomEvent('siart:plans', { detail: { need: t.plan } })); return; }
+        selectTier(t.id);
+      });
       const n = document.createElement('span'); n.className = 't-name'; n.textContent = t.name;
       const v = document.createElement('span'); v.className = 't-ver'; v.textContent = t.version;
       label.append(input, n, v);
+      if (t.locked) { const lk = document.createElement('span'); lk.className = 't-lock'; lk.textContent = { pro: 'Pro', super: 'Super', ultra: 'Ultra' }[t.plan] || 'Plano'; label.append(lk); }
       ui.tiers.append(label);
     });
     showTierHint();
@@ -677,6 +682,7 @@
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         if (j.code === 'auth_required') window.dispatchEvent(new Event('siart:auth'));
+        if (j.code === 'plan_required') window.dispatchEvent(new CustomEvent('siart:plans', { detail: { need: j.plan } }));
         throw new Error(j.error || 'Erro ' + res.status + ' ao enviar a mensagem.');
       }
       await readSSE(res.body, (event, data) => {
@@ -1031,7 +1037,7 @@
 
   // ---------- Acesso restrito (opcional) ----------
   const login = { box: document.getElementById('login'), form: document.getElementById('login-form'), code: document.getElementById('code'), err: document.getElementById('login-err') };
-  function showLogin() { login.box.hidden = false; const code = document.getElementById('code'); if (code && !login.form.hidden) code.focus(); }
+  function showLogin() { if (window.SiartAuth && window.SiartAuth.active) { window.SiartAuth.showLogin(); return; } login.box.hidden = false; login.code.focus(); }
   window.addEventListener('siart:auth', showLogin);
   login.form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1050,14 +1056,8 @@
   // ---------- Inicialização ----------
   function checkStatus() {
     fetch('/api/status').then((r) => r.json()).then((s) => {
-      if (s.locked) {
-        const google = document.getElementById('google-login');
-        const divider = document.getElementById('login-divider');
-        if (google) google.hidden = !s.oauthEnabled;
-        if (divider) divider.hidden = !(s.oauthEnabled && s.accessCodeEnabled);
-        login.form.hidden = !s.accessCodeEnabled;
-        showLogin(); return;
-      }
+      window.dispatchEvent(new CustomEvent('siart:status', { detail: s }));
+      if (s.locked) { if (!s.accounts) showLogin(); return; }
       tiers = s.tiers || [];
       if (s.limits) limits = s.limits;
       renderTiers(s.defaultTier);

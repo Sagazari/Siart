@@ -20,6 +20,35 @@ services:
         sync: false
       - key: ACCESS_CODE
         sync: false          # recomendado: senha de acesso ao site
+      - key: NODE_ENV
+        value: production     # em produção o login é obrigatório (nunca fica aberto)
+      # Login com Google (console.cloud.google.com > APIs e serviços > Credenciais > ID do cliente OAuth, tipo "Aplicativo da Web").
+      # URI de redirecionamento autorizado: https://SEU-DOMINIO/auth/google/callback
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: PUBLIC_URL
+        sync: false           # ex.: https://siart.onrender.com (sem barra no final)
+      - key: SESSION_SECRET
+        generateValue: true
+      # Kiwify: links de checkout de cada plano e período, token do webhook e mapa de produtos
+      - key: KIWIFY_WEBHOOK_TOKEN
+        sync: false
+      - key: KIWIFY_PRODUCT_MAP
+        sync: false           # JSON: {"ID_DO_PRODUTO":"pro:monthly","OUTRO_ID":"ultra:yearly"}
+      - key: KIWIFY_LINK_PRO_MONTHLY
+        sync: false
+      - key: KIWIFY_LINK_PRO_YEARLY
+        sync: false
+      - key: KIWIFY_LINK_SUPER_MONTHLY
+        sync: false
+      - key: KIWIFY_LINK_SUPER_YEARLY
+        sync: false
+      - key: KIWIFY_LINK_ULTRA_MONTHLY
+        sync: false
+      - key: KIWIFY_LINK_ULTRA_YEARLY
+        sync: false
       - key: TRUST_PROXY
         value: "1"
       - key: DATA_DIR
@@ -30,10 +59,3 @@ services:
     #   name: siart-data
     #   mountPath: /var/data
     #   sizeGB: 1
-
-      - key: GOOGLE_CLIENT_ID
-        sync: false
-      - key: GOOGLE_CLIENT_SECRET
-        sync: false
-      - key: GOOGLE_REDIRECT_URI
-        sync: false

@@ -1,8 +1,8 @@
 {
   "name": "siart",
-  "version": "2.0.1",
+  "version": "1.7.0",
   "private": true,
-  "description": "Siart AI 2.0.1 — login Google OAuth e interface de entrada animada",
+  "description": "Siart AI: chat com streaming, agente de projeto, revisão de sites e identidade esmeralda refinada com correção de cache e carregamento.",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",

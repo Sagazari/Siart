@@ -7,8 +7,8 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 
 test('UI usa cache-busting novo para CSS e JavaScript', () => {
   const html = read('public/index.html');
-  assert.match(html, /styles\.css\?v=2\.0\.0/);
-  assert.match(html, /app\.js\?v=2\.0\.0/);
+  assert.match(html, /styles\.css\?v=1\.7\.0/);
+  assert.match(html, /app\.js\?v=1\.7\.0/);
 });
 
 test('brilho de carregamento: ladrilho de 200% deslocado em exatos 200%, sem emenda', () => {
@@ -85,4 +85,24 @@ test('anexo de imagem é comprimido (1280 px, fundo branco, limite de tamanho)',
 test('save() libera espaço das imagens antigas quando a cota do navegador enche', () => {
   const js = read('public/app.js');
   assert.match(js, /Cota cheia: libera espaço/);
+});
+
+test('login, planos, configurações, cookies, favicon e páginas legais estão no pacote', () => {
+  const fs = require('node:fs'), p = (f) => require('node:path').join(__dirname, '..', 'public', f);
+  const html = read('public/index.html');
+  for (const f of ['auth.js', 'auth.css', 'theme-init.js', 'favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'site.webmanifest', 'legal/termos.html', 'legal/privacidade.html', 'legal/cookies.html', 'legal/reembolso.html', 'legal/cancelamento.html']) assert.ok(fs.existsSync(p(f)), f);
+  assert.match(html, /rel="manifest"/); assert.match(html, /apple-touch-icon/); assert.match(html, /id="tab-legal"/); assert.match(html, /id="supplier-link"/);
+  assert.ok(html.indexOf('/auth.js') < html.indexOf('/app.js'), 'auth.js precisa carregar antes de app.js para receber o status');
+  JSON.parse(fs.readFileSync(p('site.webmanifest'), 'utf8'));
+});
+
+test('efeito de onda no clique e sem quadrado azul de toque', () => {
+  const css = read('public/auth.css'), js = read('public/auth.js');
+  assert.match(css, /-webkit-tap-highlight-color:\s*transparent/); assert.match(css, /@keyframes rip-wave/);
+  assert.match(js, /pointerdown/); assert.match(js, /class: 'rip'/);
+});
+
+test('seletor de modelos bloqueia níveis do plano e abre a escolha de planos', () => {
+  const js = read('public/app.js');
+  assert.match(js, /t\.locked/); assert.match(js, /siart:plans/); assert.match(js, /plan_required/);
 });

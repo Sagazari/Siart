@@ -3,14 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#262624">
 <title>Siart AI</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/styles.css?v=2.0.0">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<script src="/theme-init.js?v=1.7.0"></script>
+<link rel="stylesheet" href="/styles.css?v=1.7.0">
+<link rel="stylesheet" href="/auth.css?v=1.7.0">
 </head>
 <body>
 <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
@@ -55,7 +61,8 @@
   <aside id="sidebar" aria-label="Conversas">
     <div class="brand"><svg class="logo"><use href="#moon"/></svg><span>Siart AI</span></div>
     <button id="new-chat" class="btn-new" type="button"><svg class="ico"><use href="#i-plus"/></svg>Nova conversa</button>
-    <button id="open-preferences" class="btn-new" type="button" aria-haspopup="dialog">Preferências</button>
+    <button id="open-preferences" class="btn-new" type="button" aria-haspopup="dialog">Configurações</button>
+    <button id="open-plans" class="btn-new" type="button">Planos</button>
     <label class="sr" for="chat-search">Buscar conversas</label><input id="chat-search" class="chat-search" type="search" placeholder="Buscar conversas…">
     <nav id="chat-list"></nav>
     <p id="conv-count" class="side-note count"></p>
@@ -154,28 +161,57 @@
     </div>
   </section>
 </div>
-<div id="preferences" class="preferences" hidden role="dialog" aria-modal="true" aria-labelledby="preferences-title"><form id="preferences-form" class="preferences-box"><button id="preferences-close" class="icon-btn preferences-close" type="button" aria-label="Fechar">×</button><h2 id="preferences-title">Suas instruções</h2><p>Defina preferências que a Siart deve considerar nas conversas. Elas ficam salvas neste navegador.</p><label for="custom-instructions">Como você quer que a Siart responda?</label><textarea id="custom-instructions" rows="6" maxlength="3000" placeholder="Ex.: Prefiro explicações detalhadas, exemplos práticos e respostas em português…"></textarea><label for="voice-select">Voz da Siart</label><div class="preferences-row"><select id="voice-select"></select><button class="btn-sm" id="voice-test" type="button">Testar voz</button></div><p id="voice-hint" class="p-note"></p><div class="preferences-actions"><button class="btn-sm" id="preferences-cancel" type="button">Cancelar</button><button class="btn-sm primary" type="submit">Salvar</button></div><p id="preferences-status" class="p-note" role="status"></p></form></div>
+<div id="preferences" class="preferences" hidden role="dialog" aria-modal="true" aria-labelledby="preferences-title"><form id="preferences-form" class="preferences-box settings">
+  <button id="preferences-close" class="icon-btn preferences-close" type="button" aria-label="Fechar">×</button>
+  <h2 id="preferences-title">Configurações</h2>
+  <div class="set-tabs" role="tablist" aria-label="Seções das configurações">
+    <button type="button" role="tab" id="tab-general" aria-selected="true" aria-controls="pane-general">Geral</button>
+    <button type="button" role="tab" id="tab-legal" aria-selected="false" aria-controls="pane-legal">Legal e suporte</button>
+  </div>
+  <div id="pane-general" class="set-pane" role="tabpanel" aria-labelledby="tab-general">
+    <div class="set-sec"><h3>Conta</h3><div id="acct-box"></div></div>
+    <div class="set-sec"><h3>Tema</h3><div class="set-seg" id="theme-seg" role="group" aria-label="Tema"><button type="button" data-theme-choice="dark" aria-pressed="true">Escuro</button><button type="button" data-theme-choice="light" aria-pressed="false">Claro</button><button type="button" data-theme-choice="system" aria-pressed="false">Sistema</button></div></div>
+    <div class="set-sec"><h3>Prompt</h3><label for="custom-instructions" class="sr">Como você quer que a Siart responda?</label><textarea id="custom-instructions" rows="5" maxlength="3000" placeholder="Ex.: Prefiro explicações detalhadas, exemplos práticos e respostas em português…"></textarea><p class="set-note">Preferências que a Siart considera em todas as conversas. Ficam salvas neste navegador.</p></div>
+    <div class="set-sec"><h3>Voz da Siart</h3><div class="preferences-row"><select id="voice-select"></select><button class="btn-sm" id="voice-test" type="button">Testar voz</button></div><p id="voice-hint" class="p-note"></p></div>
+    <div class="set-sec"><h3>GitHub · Siart Code</h3><div id="gh-box"></div></div>
+    <div class="preferences-actions"><button class="btn-sm" id="preferences-cancel" type="button">Cancelar</button><button class="btn-sm primary" type="submit">Salvar</button></div>
+    <p id="preferences-status" class="p-note" role="status"></p>
+  </div>
+  <div id="pane-legal" class="set-pane" role="tabpanel" aria-labelledby="tab-legal" hidden>
+    <div class="set-sec"><h3>Documentos</h3><div class="link-list">
+      <a href="/legal/termos.html" target="_blank" rel="noopener">Termos de Serviço</a>
+      <a href="/legal/privacidade.html" target="_blank" rel="noopener">Termos de Privacidade</a>
+      <a href="/legal/cookies.html" target="_blank" rel="noopener">Política de Cookies</a>
+      <button type="button" class="lnk" id="manage-cookies">Sistema de cookies (gerenciar)</button>
+    </div></div>
+    <div class="set-sec"><h3>Planos e pagamentos</h3><div class="link-list">
+      <button type="button" class="lnk" id="set-buy">Comprar planos</button>
+      <a href="/legal/reembolso.html" target="_blank" rel="noopener">Política de Reembolso</a>
+      <a href="/legal/cancelamento.html" target="_blank" rel="noopener">Cancelamento de assinatura</a>
+    </div></div>
+    <div class="set-sec"><h3>Solicitar suporte</h3>
+      <input id="support-subject" type="text" maxlength="150" placeholder="Assunto" aria-label="Assunto do suporte" autocomplete="off">
+      <textarea id="support-msg" class="small" rows="4" maxlength="4000" placeholder="Descreva o que aconteceu" aria-label="Mensagem para o suporte"></textarea>
+      <div class="row-btns"><button class="btn-sm primary" type="button" id="support-send">Enviar pedido</button></div>
+      <p id="support-status" class="set-note" role="status"></p>
+      <p class="set-note">Ou escreva para <a id="support-mail" href="mailto:nairboinc@gmail.com">nairboinc@gmail.com</a>.</p>
+    </div>
+    <div class="set-sec"><h3>Fornecedora</h3><div class="link-list"><a id="supplier-link" href="https://www.nairboinc.workers.dev" target="_blank" rel="noopener">Ir para a Fornecedora (Nairbo)</a></div></div>
+  </div>
+</form></div>
 <div id="login" class="login" hidden>
-  <div class="login-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <div class="login-fade" aria-hidden="true"></div>
-  <section class="login-box" aria-labelledby="login-title">
-    <div class="login-mark"><svg class="logo"><use href="#moon"/></svg></div>
-    <p class="login-eyebrow">NAIRBO · INTELLIGENCE</p>
-    <h2 id="login-title">Sua próxima ideia começa aqui.</h2>
-    <p class="login-subtitle">Entre na sua conta para continuar com a Siart.</p>
-    <a id="google-login" class="google-login" href="/auth/google"><span class="google-g" aria-hidden="true">G</span><span>Continuar com Google</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
-    <div id="login-divider" class="login-divider"><span>ou</span></div>
-    <form id="login-form" class="login-code-form" hidden>
-      <label for="code">Código de acesso</label>
-      <input id="code" type="password" autocomplete="current-password">
-      <button class="btn-new" type="submit">Entrar</button>
-    </form>
+  <form id="login-form" class="login-box">
+    <svg class="logo"><use href="#moon"/></svg>
+    <h2>Acesso restrito</h2>
+    <label for="code">Código de acesso</label>
+    <input id="code" type="password" autocomplete="current-password" required>
+    <button class="btn-new" type="submit">Entrar</button>
     <p id="login-err" class="err" role="alert" hidden></p>
-    <p class="login-legal">Ao continuar, você concorda com os Termos de Serviço e a Política de Privacidade.</p>
-  </section>
+  </form>
 </div>
-<script src="/filekinds.js?v=2.0.0"></script>
-<script src="/app.js?v=2.0.0"></script>
+<script src="/filekinds.js?v=1.7.0"></script>
+<script src="/auth.js?v=1.7.0"></script>
+<script src="/app.js?v=1.7.0"></script>
 <script src="/project.js"></script>
 </body>
 </html>
