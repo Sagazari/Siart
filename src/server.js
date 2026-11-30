@@ -39,6 +39,9 @@ function loadConfig(env = process.env) {
     maxToolSteps: Math.min(num(env.MAX_TOOL_STEPS, 4), 4),
     dataDir: path.resolve(env.DATA_DIR || path.join(process.cwd(), 'data')),
     accessCode: env.ACCESS_CODE || '',
+    googleClientId: env.GOOGLE_CLIENT_ID || '',
+    googleClientSecret: env.GOOGLE_CLIENT_SECRET || '',
+    googleRedirectUri: env.GOOGLE_REDIRECT_URI || '',
     retentionDays: num(env.RETENTION_DAYS, 30),
     maxConversations: Math.min(num(env.MAX_CONVERSATIONS, 30), 500),
     maxMessages: Math.min(num(env.MAX_MESSAGES_PER_CONVERSATION, 40), 200),
@@ -130,7 +133,13 @@ function createServer(cfg = loadConfig()) {
     }
     return req.socket.remoteAddress || 'unknown';
   };
-  const isAuthed = (req) => !cfg.accessCode || auth.safeEqual(auth.parseCookies(req.headers.cookie).siart_auth || '', auth.sessionValue(cfg.accessCode));
+  const googleEnabled = Boolean(cfg.googleClientId && cfg.googleClientSecret && cfg.googleRedirectUri);
+  const isAuthed = (req) => {
+    const cookies = auth.parseCookies(req.headers.cookie);
+    const codeOk = Boolean(cfg.accessCode && auth.safeEqual(cookies.siart_auth || '', auth.sessionValue(cfg.accessCode)));
+    const googleUser = googleEnabled ? auth.verifyGoogleSession(cookies.siart_google || '', cfg.googleClientSecret) : null;
+    return !(cfg.accessCode || googleEnabled) || codeOk || Boolean(googleUser);
+  };
 
   function identify(req, res) {
     let cid = auth.parseCookies(req.headers.cookie).siart_cid;
@@ -301,6 +310,42 @@ function createServer(cfg = loadConfig()) {
       if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
       if (pathname === '/health') return sendJson(res, 200, { status: 'ok' });
+      if (pathname === '/auth/google' && req.method === 'GET') {
+        if (!googleEnabled) { res.writeHead(302, { Location: '/?login=google-not-configured' }); return res.end(); }
+        const state = crypto.randomBytes(24).toString('base64url');
+        auth.appendCookie(res, auth.serializeCookie('siart_oauth_state', state, { secure: isHttps(req), maxAge: 600 }));
+        const target = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+        target.search = new URLSearchParams({ client_id: cfg.googleClientId, redirect_uri: cfg.googleRedirectUri, response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account' }).toString();
+        res.writeHead(302, { Location: target.toString() }); return res.end();
+      }
+      if (pathname === '/auth/google/callback' && req.method === 'GET') {
+        if (!googleEnabled) { res.writeHead(302, { Location: '/?login=google-not-configured' }); return res.end(); }
+        const callbackUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+        const cookies = auth.parseCookies(req.headers.cookie);
+        const state = callbackUrl.searchParams.get('state') || '';
+        if (!state || !cookies.siart_oauth_state || !auth.safeEqual(state, cookies.siart_oauth_state) || callbackUrl.searchParams.has('error')) {
+          auth.appendCookie(res, 'siart_oauth_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (isHttps(req) ? '; Secure' : ''));
+          res.writeHead(302, { Location: '/?login=google-failed' }); return res.end();
+        }
+        try {
+          const code = callbackUrl.searchParams.get('code');
+          if (!code) throw new Error('missing_code');
+          const tokenRes = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: cfg.googleClientId, client_secret: cfg.googleClientSecret, redirect_uri: cfg.googleRedirectUri, grant_type: 'authorization_code' }), signal: AbortSignal.timeout(12_000) });
+          const tokens = await tokenRes.json();
+          if (!tokenRes.ok || !tokens.access_token) throw new Error('token_exchange_failed');
+          const profileRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: `Bearer ${tokens.access_token}` }, signal: AbortSignal.timeout(12_000) });
+          const profile = await profileRes.json();
+          if (!profileRes.ok || !profile.email || !profile.sub || profile.email_verified !== true) throw new Error('profile_not_verified');
+          const session = auth.signGoogleSession({ sub: profile.sub, email: profile.email, name: profile.name || '' }, cfg.googleClientSecret);
+          auth.appendCookie(res, auth.serializeCookie('siart_google', session, { secure: isHttps(req), maxAge: 30 * 86400 }));
+          auth.appendCookie(res, 'siart_oauth_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (isHttps(req) ? '; Secure' : ''));
+          res.writeHead(302, { Location: '/' }); return res.end();
+        } catch (e) {
+          log({ level: 'warn', event: 'google_oauth_failed', reason: e.name || 'oauth_error' });
+          auth.appendCookie(res, 'siart_oauth_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (isHttps(req) ? '; Secure' : ''));
+          res.writeHead(302, { Location: '/?login=google-failed' }); return res.end();
+        }
+      }
       if (pathname.startsWith('/preview/')) {
         if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Método não permitido.' });
         return handlePreview(req, res, pathname);
@@ -315,7 +360,7 @@ function createServer(cfg = loadConfig()) {
             providers: [...new Set(t.chain.filter((c) => cfg.providers[c.provider].apiKey).map((c) => cfg.providers[c.provider].name))],
           }));
           return sendJson(res, 200, {
-            ready: tiers.some((t) => t.available), locked: !authed, tools: cfg.toolsEnabled, tiers, defaultTier: cfg.defaultTier,
+            ready: tiers.some((t) => t.available), locked: !authed, googleLoginEnabled: googleEnabled, codeLoginEnabled: Boolean(cfg.accessCode), tools: cfg.toolsEnabled, tiers, defaultTier: cfg.defaultTier,
             limits: { maxConversations: cfg.maxConversations, maxMessages: cfg.maxMessages },
           });
         }

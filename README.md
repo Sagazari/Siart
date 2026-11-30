@@ -1,26 +1,28 @@
 # Siart
 
-Plataforma de IA para engenharia de software: chat com streaming, projeto de arquivos, editor, prévia isolada, exportação (ZIP e PDF) e agente com ferramentas. A chave da Groq fica só no servidor. Sem dependências externas: usa apenas Node 20+.
+Plataforma de IA para engenharia de software: chat com streaming, projeto de arquivos, editor, prévia isolada, exportação (ZIP e PDF) e agente com ferramentas. As chaves dos provedores ficam só no servidor. Sem dependências externas: usa apenas Node 20+.
 
 ## Rodar localmente
 
 ```bash
-cp .env.example .env        # preencha GROQ_API_KEY
+cp .env.example .env        # preencha ao menos uma chave de IA
 node --env-file=.env src/server.js
 # abra http://localhost:3000
-npm test                    # 42 testes, sem rede externa
+npm test                    # 75 testes, sem rede externa
 ```
 
 ## Níveis de IA
 
-| Nível | Para quê | Esforço de raciocínio | Tokens | Ferramentas de projeto |
-|---|---|---|---|---|
-| **Absoluty GTI 1.2** | Absoluty Grand Technical Intelligence: maior capacidade de raciocínio e ferramentas para tarefas complexas. | alto | 8192 | sim |
-| **Moyenne 1** | Equilíbrio entre qualidade e velocidade. É o padrão. | médio | 4096 | sim |
+| Nível | Para quê | Esforço de raciocínio | Tokens máximos por chamada | Ferramentas de projeto |
+|---|---|---|---:|---|
+| **Elysium 1** | Agente avançado para desenvolvimento, planejamento, execução, testes e revisão. Gemini 3.1 Pro Preview com fallback para Claude Opus 5.5. | alto / xhigh no Claude | 24000 | sim |
+| **Absoluty GTI 1.2** | Absoluty Grand Technical Intelligence: maior capacidade de raciocínio e ferramentas para tarefas complexas. | alto | 16384 | sim |
+| **Moyenne 1** | Equilíbrio entre qualidade e velocidade. É o padrão. | médio | 8192 | sim |
 | **Basse 0.1** | Rápida e simples, boa para conversa. Fraca em tarefas complexas. | baixo | 2048 | não (`TIER_BASSE_TOOLS=1` liga) |
 
-Cada nível tem uma **cadeia de provedores** tentada na ordem. Padrões (IDs conferidos nas documentações em 24/11/2026):
+Cada nível tem uma **cadeia de provedores** tentada na ordem. Padrões:
 
+- **Elysium:** Gemini `gemini-3.1-pro-preview` (até três chaves independentes) → Claude `claude-opus-5-5` pela API nativa da Anthropic.
 - **Absoluty:** Gemini `gemini-2.5-pro` → Groq `openai/gpt-oss-120b` → OpenRouter `qwen/qwen3-coder:free`
 - **Moyenne:** Groq `openai/gpt-oss-120b` → Gemini `gemini-2.5-flash` → OpenRouter `openai/gpt-oss-120b:free`
 - **Basse:** Groq `openai/gpt-oss-20b` → Gemini `gemini-2.5-flash-lite` → OpenRouter `openai/gpt-oss-20b:free`
@@ -29,7 +31,7 @@ Só entram na cadeia os provedores com chave configurada. Com **apenas a chave d
 
 ### Como funciona o fallback
 
-- Troca para o próximo provedor se o atual retornar erro (429, 5xx, 401/403, 402, 404, 400), não começar a responder no prazo (20 a 60 s conforme o nível), ou devolver resposta vazia. O usuário vê um aviso como "Gemini atingiu o limite de uso. Usando Mistral." e, em cada resposta, qual nível e provedor responderam.
+- Troca para o próximo provedor se o atual retornar erro (429, 5xx, 401/403, 402, 404, 400), não começar a responder no prazo (20 a 60 s conforme o nível), ou devolver resposta vazia. O fallback é registrado no servidor; a interface não expõe nomes internos dos provedores.
 - **Só troca antes de a resposta começar.** Se a conexão cair no meio do texto, a resposta termina com erro, para não duplicar texto.
 - Provedor que falhou fica em pausa por um tempo (30 s para limite e instabilidade, 10 min para chave inválida ou sem créditos) e é pulado nas próximas mensagens. Se todos estiverem em pausa, tenta mesmo assim. Cada tarefa tem no máximo quatro rodadas de ferramentas; chamadas idênticas de alteração são ignoradas para impedir repetição infinita.
 - Se o provedor rejeitar o tool calling (400), a Siart refaz a chamada só com texto.
@@ -46,8 +48,11 @@ Só entram na cadeia os provedores com chave configurada. Com **apenas a chave d
 
 | Variável | Obrigatória | Padrão | Uso |
 |---|---|---|---|
-| `GROQ_API_KEY`, `GEMINI_API_KEY` (ou `GOOGLE_API_KEY`), `OPENROUTER_API_KEY`, `SAMBANOVA_API_KEY`, `SAMBANOVA_API_KEY` | pelo menos uma | – | chaves secretas; nunca vão ao navegador nem aos logs |
-| `ACCESS_CODE` | recomendada | – | senha do site. Sem ela, qualquer pessoa com o link usa suas cotas |
+| `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `SAMBANOVA_API_KEY` | pelo menos uma para os níveis existentes | – | chaves secretas; nunca vão ao navegador nem aos logs |
+| `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`, `ANTHROPIC_API_KEY` | não | – | pool de fallback do Elysium; pode preencher quando tiver as chaves |
+| `ELYSIUM_GEMINI_MODEL`, `ELYSIUM_CLAUDE_MODEL` | não | `gemini-3.1-pro-preview`, `claude-opus-5-5` | IDs dos modelos do Elysium |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | em conjunto para login Google | – | OAuth Web; URI de retorno deve terminar em `/auth/google/callback` |
+| `ACCESS_CODE` | não, se Google OAuth estiver ativo | – | código alternativo de acesso; se não houver Google OAuth nem código, o site fica público |
 | `DEFAULT_TIER` | não | `moyenne` | nível inicial |
 | `TIER_ABSOLUTY` / `TIER_MOYENNE` / `TIER_BASSE` | não | ver acima | cadeia de modelos do nível |
 | `TIER_<NÍVEL>_TOOLS`, `TIER_<NÍVEL>_FIRST_BYTE_MS` | não | por nível | liga/desliga ferramentas; prazo até o primeiro byte |
@@ -69,7 +74,7 @@ A variável `GROQ_MODEL` da versão anterior não existe mais: use `TIER_*`.
 
 1. Suba esta pasta para um repositório no GitHub (o `.gitignore` já exclui `.env` e `data/`).
 2. No Render: **New → Blueprint** apontando para o repositório (usa o `render.yaml`), ou crie um **Web Service** com Build `npm install`, Start `npm start`, Health Check `/health`.
-3. Em **Environment**, preencha ao menos uma chave de IA (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` ou `SAMBANOVA_API_KEY`) e o `ACCESS_CODE`.
+3. Em **Environment**, configure as chaves de IA necessárias. Para ativar o login Google, configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` e `GOOGLE_REDIRECT_URI` no Render e cadastre a mesma URI no Google Cloud Console. Para manter o código alternativo, defina também `ACCESS_CODE`.
 4. Abra a URL. Se aparecer o aviso vermelho sobre chaves, nenhuma chave foi lida.
 
 **Atenção ao plano gratuito:** o disco local é apagado a cada reinício e deploy, então os arquivos dos projetos somem. Para persistir, use um plano pago com disco (veja o bloco comentado no `render.yaml`). O serviço gratuito também hiberna sem uso.
@@ -86,14 +91,14 @@ A variável `GROQ_MODEL` da versão anterior não existe mais: use `TIER_*`.
 
 ## Limitações conhecidas
 
-- **Sem contas de usuário.** Cada navegador recebe um identificador em cookie; limpar cookies perde o acesso aos arquivos. `ACCESS_CODE` é uma senha única compartilhada, não um sistema de login.
+- **Login Google:** OAuth OpenID Connect está implementado e só aparece quando as três variáveis Google estão configuradas. A sessão é assinada em cookie HttpOnly. O `ACCESS_CODE` pode continuar como acesso alternativo. Ainda não há cadastro persistente de clientes nem permissões por plano.
 - **Editor simples (textarea).** Não é o Monaco: não tem realce de sintaxe nem autocompletar. Trocar exige carregar o Monaco de uma CDN ou hospedá-lo e ajustar a CSP.
 - **Sem execução de código, testes ou terminal.** A prévia é só para HTML estático e JavaScript de navegador.
 - **Anexos limitados:** imagens são redimensionadas e enviadas para análise via Gemini; arquivos de texto/código suportados podem ser anexados. ZIP, PDF e documentos Office não são interpretados nesta versão.
-- **Sem banco de dados:** o histórico de conversas fica só no navegador.
+- **Sem banco de dados:** o histórico de conversas fica só no navegador. Ainda não existe integração de checkout/webhook da Kiwify nem atribuição automática dos planos Free/Pro/Super/Ultra; as páginas legais são rascunhos que exigem revisão jurídica.
 - **Rate limit em memória:** vale para uma instância só.
-- Não foi testado com Groq, Gemini, SambaNova ou OpenRouter reais nem em navegador real neste ambiente; os testes usam provedores simulados. Gemini e OpenRouter podem diferir em detalhes do streaming de tool calls; se algum falhar, o log mostra `provider_failed` e a Siart passa ao próximo.
-- Gemini 2.5 Pro e outros modelos podem exigir faturamento ativo na conta; sem ele, o provedor retorna 429 ou 403 e a Siart troca.
+- Não foi testado com APIs reais nem em navegador real neste ambiente; os testes usam provedores simulados. Gemini e OpenRouter podem diferir em detalhes do streaming de tool calls; se algum falhar, o log mostra `provider_failed` e a Siart passa ao próximo.
+- O acesso aos modelos e os limites dependem da conta/projeto e da cobrança ativada em cada fornecedor. O Elysium tenta as três chaves Gemini em sequência e usa Claude Opus 5.5 como fallback quando as chaves Gemini não estão configuradas ou falham antes da resposta começar.
 
 
 ## Diagnóstico de provedores

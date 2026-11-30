@@ -7,11 +7,20 @@ const PROVIDER_DEFS = {
   sambanova: { name: 'SambaNova', envKeys: ['SAMBANOVA_API_KEY'], envBase: 'SAMBANOVA_BASE_URL', base: 'https://api.sambanova.ai/v1', tokenParam: 'max_tokens' },
   groq: { name: 'Groq', envKeys: ['GROQ_API_KEY'], envBase: 'GROQ_BASE_URL', base: 'https://api.groq.com/openai/v1', tokenParam: 'max_completion_tokens' },
   gemini: { name: 'Gemini', envKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], envBase: 'GEMINI_BASE_URL', base: 'https://generativelanguage.googleapis.com/v1beta/openai', tokenParam: 'max_tokens' },
+  gemini2: { name: 'Gemini 2', envKeys: ['GEMINI_API_KEY_2'], envBase: 'GEMINI_BASE_URL', base: 'https://generativelanguage.googleapis.com/v1beta/openai', tokenParam: 'max_tokens' },
+  gemini3: { name: 'Gemini 3', envKeys: ['GEMINI_API_KEY_3'], envBase: 'GEMINI_BASE_URL', base: 'https://generativelanguage.googleapis.com/v1beta/openai', tokenParam: 'max_tokens' },
+  anthropic: { name: 'Claude', envKeys: ['ANTHROPIC_API_KEY'], envBase: 'ANTHROPIC_BASE_URL', base: 'https://api.anthropic.com', tokenParam: 'max_tokens', native: true },
   openrouter: { name: 'OpenRouter', envKeys: ['OPENROUTER_API_KEY'], envBase: 'OPENROUTER_BASE_URL', base: 'https://openrouter.ai/api/v1', tokenParam: 'max_tokens', headers: { 'HTTP-Referer': 'https://siartai.onrender.com', 'X-Title': 'Siart' } },
 };
 
 // Ordem de tentativa: o primeiro provedor configurado que responder é usado; se falhar, passa ao próximo.
 const TIER_DEFS = {
+  elysium: {
+    name: 'Elysium', version: '1',
+    description: 'Inteligência de desenvolvimento avançado, com agentes, planejamento, execução, testes e revisão.',
+    chain: 'gemini:gemini-3.1-pro-preview,gemini2:gemini-3.1-pro-preview,gemini3:gemini-3.1-pro-preview,anthropic:claude-opus-5-5',
+    temperature: 0.25, maxTokens: 24000, effort: 'high', tools: true, firstByteMs: 45_000,
+  },
   absoluty: {
     name: 'Absoluty GTI', version: '1.2',
     description: 'Absoluty Grand Technical Intelligence: nível de maior capacidade, com raciocínio alto e ferramentas para tarefas técnicas e complexas.',
@@ -52,7 +61,7 @@ function buildProviders(env = process.env) {
   for (const [id, def] of Object.entries(PROVIDER_DEFS)) {
     const key = def.envKeys.map((k) => env[k]).find(Boolean) || '';
     out[id] = {
-      id, name: def.name, apiKey: key, tokenParam: def.tokenParam, headers: def.headers || {},
+      id, name: def.name, apiKey: key, tokenParam: def.tokenParam, headers: def.headers || {}, native: def.native === true,
       baseUrl: (env[def.envBase] || def.base).replace(/\/+$/, ''),
     };
   }
@@ -63,7 +72,13 @@ function buildTiers(env = process.env, warn = () => {}) {
   const out = {};
   for (const [id, def] of Object.entries(TIER_DEFS)) {
     const up = id.toUpperCase();
-    let chain = parseChain(env[`TIER_${up}`] || def.chain, (bad) => warn(id, bad));
+    let chainText = env[`TIER_${up}`] || def.chain;
+    if (id === 'elysium' && !env.TIER_ELYSIUM) {
+      const gm = env.ELYSIUM_GEMINI_MODEL || 'gemini-3.1-pro-preview';
+      const cm = env.ELYSIUM_CLAUDE_MODEL || 'claude-opus-5-5';
+      chainText = `gemini:${gm},gemini2:${gm},gemini3:${gm},anthropic:${cm}`;
+    }
+    let chain = parseChain(chainText, (bad) => warn(id, bad));
     if (!chain.length) chain = parseChain(def.chain);
     const toolsEnv = env[`TIER_${up}_TOOLS`];
     const fb = Number(env[`TIER_${up}_FIRST_BYTE_MS`]);

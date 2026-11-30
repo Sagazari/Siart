@@ -7,8 +7,8 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 
 test('UI usa cache-busting novo para CSS e JavaScript', () => {
   const html = read('public/index.html');
-  assert.match(html, /styles\.css\?v=1\.6\.0/);
-  assert.match(html, /app\.js\?v=1\.6\.0/);
+  assert.match(html, /styles\.css\?v=2\.0\.0/);
+  assert.match(html, /app\.js\?v=2\.0\.0/);
 });
 
 test('brilho de carregamento: ladrilho de 200% deslocado em exatos 200%, sem emenda', () => {

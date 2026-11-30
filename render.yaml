@@ -14,9 +14,25 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: GEMINI_API_KEY_2
+        sync: false
+      - key: GEMINI_API_KEY_3
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ELYSIUM_GEMINI_MODEL
+        value: gemini-3.1-pro-preview
+      - key: ELYSIUM_CLAUDE_MODEL
+        value: claude-opus-5-5
       - key: OPENROUTER_API_KEY
         sync: false
       - key: SAMBANOVA_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
         sync: false
       - key: ACCESS_CODE
         sync: false          # recomendado: senha de acesso ao site

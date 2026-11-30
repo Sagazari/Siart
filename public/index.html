@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#262624">
-<title>Siart AI</title>
+<meta name="theme-color" content="#090a0d">
+<title>Siart AI — Inteligência para criar</title>
+<meta name="description" content="Siart AI — pense, desenvolva e construa com inteligência artificial.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/styles.css?v=1.6.0">
+<link rel="stylesheet" href="/styles.css?v=2.0.0">
 </head>
 <body>
 <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
@@ -156,17 +157,31 @@
 </div>
 <div id="preferences" class="preferences" hidden role="dialog" aria-modal="true" aria-labelledby="preferences-title"><form id="preferences-form" class="preferences-box"><button id="preferences-close" class="icon-btn preferences-close" type="button" aria-label="Fechar">×</button><h2 id="preferences-title">Suas instruções</h2><p>Defina preferências que a Siart deve considerar nas conversas. Elas ficam salvas neste navegador.</p><label for="custom-instructions">Como você quer que a Siart responda?</label><textarea id="custom-instructions" rows="6" maxlength="3000" placeholder="Ex.: Prefiro explicações detalhadas, exemplos práticos e respostas em português…"></textarea><label for="voice-select">Voz da Siart</label><div class="preferences-row"><select id="voice-select"></select><button class="btn-sm" id="voice-test" type="button">Testar voz</button></div><p id="voice-hint" class="p-note"></p><div class="preferences-actions"><button class="btn-sm" id="preferences-cancel" type="button">Cancelar</button><button class="btn-sm primary" type="submit">Salvar</button></div><p id="preferences-status" class="p-note" role="status"></p></form></div>
 <div id="login" class="login" hidden>
+  <div class="login-art" aria-hidden="true">
+    <span class="puzzle p1"></span><span class="puzzle p2"></span><span class="puzzle p3"></span>
+    <span class="puzzle p4"></span><span class="puzzle p5"></span><span class="puzzle p6"></span>
+    <span class="puzzle p7"></span><span class="puzzle p8"></span><span class="puzzle p9"></span>
+    <span class="puzzle p10"></span><span class="puzzle p11"></span><span class="puzzle p12"></span>
+    <div class="login-fade"></div>
+  </div>
   <form id="login-form" class="login-box">
-    <svg class="logo"><use href="#moon"/></svg>
-    <h2>Acesso restrito</h2>
-    <label for="code">Código de acesso</label>
-    <input id="code" type="password" autocomplete="current-password" required>
-    <button class="btn-new" type="submit">Entrar</button>
-    <p id="login-err" class="err" role="alert" hidden></p>
+    <div class="login-brand"><span class="login-mark"><svg class="logo"><use href="#moon"/></svg></span><span>siart<span class="brand-ai">ai</span></span></div>
+    <div class="login-copy"><p class="login-eyebrow">UM NOVO ESPAÇO PARA CRIAR</p><h2>Bem-vindo de volta.</h2><p>Entre na sua conta e continue transformando ideias em realidade.</p></div>
+    <a id="google-login" class="google-login" href="/auth/google" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.3 1.2 8.4 3.2l6.2-6.2C34.8 2.9 29.9 1 24 1 15 1 7.3 6.2 3.5 13.8l7.3 5.7C12.6 13.2 17.8 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.1 5.4-4.5 7.1l7.2 5.6c4.2-3.9 7-9.7 7-17.2Z"/><path fill="#FBBC05" d="M10.8 28.5c-.6-1.4-.9-2.9-.9-4.5s.3-3.1.9-4.5l-7.3-5.7C1.6 17.1.5 20.2.5 24s1.1 6.9 3 10.2l7.3-5.7Z"/><path fill="#34A853" d="M24 47c5.9 0 10.8-1.9 14.4-5.2l-7.2-5.6c-2 1.4-4.5 2.3-7.2 2.3-6.2 0-11.4-3.7-13.2-9l-7.3 5.7C7.3 41.8 15 47 24 47Z"/></svg><span>Continuar com Google</span></a>
+    <div class="login-divider login-or" hidden><span></span><small>OU USE UM CÓDIGO DE ACESSO</small><span></span></div>
+    <div id="code-login-section" class="login-code-section">
+      <label for="code">Código de acesso</label>
+      <div class="login-input-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><input id="code" type="password" autocomplete="current-password" placeholder="Digite seu código de acesso" required></div>
+      <button class="login-submit" type="submit"><span>Continuar</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+    </div>
+    <p id="login-err" class="login-error" role="alert" hidden></p>
+    <div class="login-divider"><span></span><small>ACESSO SEGURO</small><span></span></div>
+    <p class="login-secure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg> Sua conexão é protegida e seus dados permanecem privados.</p>
+    <nav class="login-links" aria-label="Links institucionais"><a href="/privacy.html" target="_blank" rel="noopener">Privacidade</a><a href="/terms.html" target="_blank" rel="noopener">Termos</a><a href="https://www.nairboinc.workers.dev" target="_blank" rel="noopener">Nairbo Inc.</a></nav>
   </form>
 </div>
 <script src="/filekinds.js?v=1.6.0"></script>
-<script src="/app.js?v=1.6.0"></script>
+<script src="/app.js?v=2.0.0"></script>
 <script src="/project.js"></script>
 </body>
 </html>
