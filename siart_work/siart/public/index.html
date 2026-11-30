@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#262624">
+<title>Siart AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css?v=2.0.0">
+</head>
+<body>
+<svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="silver" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3f2ec"/><stop offset="1" stop-color="#a9a79e"/>
+    </linearGradient>
+    <mask id="moon-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+      <rect width="32" height="32" fill="#fff"/><circle cx="21" cy="12" r="10.5" fill="#000"/>
+    </mask>
+    <symbol id="moon" viewBox="0 0 32 32"><circle cx="15" cy="17" r="12" fill="url(#silver)" mask="url(#moon-mask)"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12-1a6 6 0 0 1 0 8m2-11a10 10 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></symbol>
+  </defs>
+
+  <symbol id="f-html" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-css" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="f-js" viewBox="0 0 24 24"><path d="M9 4C6.5 4 7 7 7 9s-1 3-3 3c2 0 3 1 3 3s-.5 5 2 5M15 4c2.5 0 2 3 2 5s1 3 3 3c-2 0-3 1-3 3s.5 5-2 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-json" viewBox="0 0 24 24"><path d="M9 4C6.5 4 7 7 7 9s-1 3-3 3c2 0 3 1 3 3s-.5 5 2 5M15 4c2.5 0 2 3 2 5s1 3 3 3c-2 0-3 1-3 3s.5 5-2 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="f-package" viewBox="0 0 24 24"><path d="M12 3l8 4.2v9.6L12 21l-8-4.2V7.2L12 3zM4 7.2l8 4.3 8-4.3M12 11.5V21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="f-md" viewBox="0 0 24 24"><path d="M4 17V7l4 5 4-5v10M16 8v8m0 0l-2.5-2.5M16 16l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-yml" viewBox="0 0 24 24"><path d="M5 7h3M11 7h8M5 12h3M11 12h8M5 17h3M11 17h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="f-term" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+  <symbol id="f-pdf" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6V3zM14 3v5h5M9 14h6M9 17.5h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-zip" viewBox="0 0 24 24"><path d="M4 7.5h16V20H4V7.5zM6 4h12l2 3.5H4L6 4zM12 7.5v2m0 2v2m0 2v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-svg" viewBox="0 0 24 24"><path d="M12 3l9 16H3L12 3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="14" r="2.3" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+  <symbol id="f-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4 16l4.5-4.5 3.5 3.5 2.5-2.5L20 17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9" cy="9.5" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="f-text" viewBox="0 0 24 24"><path d="M5 6h14M5 10.5h14M5 15h9M5 19h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="f-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6V3zM14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="app">
+  <aside id="sidebar" aria-label="Conversas">
+    <div class="brand"><svg class="logo"><use href="#moon"/></svg><span>Siart AI</span></div>
+    <button id="new-chat" class="btn-new" type="button"><svg class="ico"><use href="#i-plus"/></svg>Nova conversa</button>
+    <button id="open-preferences" class="btn-new" type="button" aria-haspopup="dialog">Preferências</button>
+    <label class="sr" for="chat-search">Buscar conversas</label><input id="chat-search" class="chat-search" type="search" placeholder="Buscar conversas…">
+    <nav id="chat-list"></nav>
+    <p id="conv-count" class="side-note count"></p>
+    <p class="side-note">As conversas ficam salvas somente neste navegador.</p>
+  </aside>
+  <div id="scrim"></div>
+
+  <main>
+    <header class="topbar">
+      <button id="menu" class="icon-btn" type="button" aria-label="Abrir conversas"><svg class="ico"><use href="#i-menu"/></svg></button>
+      <h1 id="title">Nova conversa</h1>
+      <button id="open-project" class="btn-project" type="button" aria-expanded="false" aria-controls="project"><svg class="ico"><use href="#i-folder"/></svg><span>Projeto</span></button>
+    </header>
+    <div id="banner" class="banner" role="alert" hidden></div>
+    <div id="notice" class="banner info" role="status" hidden></div>
+    <div id="messages" role="log" aria-live="polite" tabindex="-1"></div>
+    <form id="composer" autocomplete="off">
+      <button id="jump" class="jump" type="button" hidden aria-label="Ir para a mensagem mais recente"><svg class="ico"><use href="#i-down"/></svg></button>
+      <div class="model-picker">
+        <button id="model-toggle" class="model-toggle" type="button" aria-expanded="false" aria-controls="model-panel">Modelo · ▾</button>
+        <div id="model-panel" class="model-panel" hidden>
+          <div id="tiers" class="tiers" role="radiogroup" aria-label="Modelo da Siart"></div>
+          <p id="tier-hint" class="tier-hint" aria-live="polite"></p>
+        </div>
+      </div>
+      <div id="limit-note" class="limit-note" role="status" hidden>
+        <span id="limit-text"></span>
+        <button id="limit-new" class="btn-sm" type="button">Nova conversa</button>
+      </div>
+      <div id="attachment-list" class="attachment-list" aria-live="polite" hidden></div>
+      <div class="box">
+        <button id="attach" class="attach-btn" type="button" aria-label="Anexar fotos ou arquivos" title="Anexar fotos ou arquivos">＋</button>
+        <input id="attachment-input" type="file" multiple hidden accept="image/*,.txt,.md,.csv,.json,.html,.htm,.css,.js,.mjs,.ts,.tsx,.jsx,.py,.sql,.xml,.yml,.yaml,.toml,.log">
+        <label for="input" class="sr">Mensagem para a Siart</label>
+        <textarea id="input" rows="1" maxlength="8000" placeholder="Escreva para a Siart"></textarea>
+        <button id="voice" class="voice-btn" type="button" aria-label="Iniciar conversa por voz" title="Conversar por voz"><svg class="ico"><use href="#i-mic"/></svg></button>
+        <button id="send" class="send" type="submit" aria-label="Enviar mensagem"><svg class="ico"><use href="#i-send"/></svg></button>
+      </div>
+      <p class="hint">Enter envia, Shift+Enter quebra a linha. A Siart pode errar; confira o código antes de usar.</p>
+    </form>
+  </main>
+  <section id="project" class="project" aria-label="Projeto" hidden>
+    <div class="p-head">
+      <div class="seg" role="tablist" aria-label="Seções do projeto">
+        <button type="button" role="tab" data-view="files" aria-selected="true">Arquivos</button>
+        <button type="button" role="tab" data-view="editor" aria-selected="false">Editor</button>
+        <button type="button" role="tab" data-view="preview" aria-selected="false">Prévia</button>
+      </div>
+      <button id="p-close" class="icon-btn" type="button" aria-label="Fechar painel do projeto"><svg class="ico"><use href="#i-x"/></svg></button>
+    </div>
+
+    <div id="p-files" class="p-view" role="tabpanel">
+      <div class="p-tools">
+        <button id="f-new" class="btn-sm" type="button">Novo arquivo</button>
+        <button id="f-upload" class="btn-sm" type="button">Enviar texto</button>
+        <a id="f-zip" class="btn-sm" href="/api/export.zip" download="siart-projeto.zip">Exportar ZIP</a>
+        <input id="f-input" type="file" multiple hidden accept=".html,.htm,.css,.js,.mjs,.json,.md,.txt,.csv,.svg,.xml,.yml,.yaml,.ts,.tsx,.jsx,.py,.sql,.sh,.toml">
+      </div>
+      <ul id="f-list" class="f-list"></ul>
+      <p id="f-empty" class="p-note" hidden>O projeto está vazio. Peça à Siart para criar arquivos ou use "Novo arquivo".</p>
+      <p id="f-usage" class="p-note"></p>
+      <div class="p-foot">
+        <button id="f-wipe" class="btn-sm danger" type="button">Apagar todo o projeto</button>
+      </div>
+    </div>
+
+    <div id="p-editor" class="p-view" role="tabpanel" hidden>
+      <div id="e-tabs" class="e-tabs" role="tablist" aria-label="Arquivos abertos"></div>
+      <div id="e-body" hidden>
+        <div class="p-tools">
+          <button id="e-save" class="btn-sm" type="button">Salvar</button>
+          <button id="e-rename" class="btn-sm" type="button">Renomear</button>
+          <a id="e-download" class="btn-sm" href="#" download>Baixar</a>
+          <button id="e-delete" class="btn-sm danger" type="button">Excluir</button>
+        </div>
+        <label for="e-text" class="sr">Conteúdo do arquivo</label>
+        <textarea id="e-text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+      </div>
+      <p id="e-empty" class="p-note">Abra um arquivo na aba Arquivos para editar.</p>
+      <p id="e-status" class="p-note" role="status"></p>
+    </div>
+
+    <div id="p-preview" class="p-view" role="tabpanel" hidden>
+      <div class="p-tools">
+        <button id="v-reload" class="btn-sm" type="button">Atualizar prévia</button>
+        <div class="seg sm" role="group" aria-label="Tamanho da prévia">
+          <button type="button" data-size="full" aria-pressed="true">Total</button>
+          <button type="button" data-size="tablet" aria-pressed="false">Tablet</button>
+          <button type="button" data-size="phone" aria-pressed="false">Celular</button>
+        </div>
+      </div>
+      <p id="v-stale" class="p-note warn" hidden>Os arquivos mudaram desde o último carregamento. Atualize a prévia.</p>
+      <p id="v-empty" class="p-note" hidden>Crie um arquivo HTML (por exemplo index.html) para ver a prévia.</p>
+      <div id="v-frame" class="v-frame" data-size="full"><iframe id="v-iframe" title="Prévia do projeto" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer"></iframe></div>
+      <p class="p-note">A prévia roda isolada do restante da Siart. Ela não é um teste automático: confira o resultado você mesmo.</p>
+    </div>
+  </section>
+</div>
+<div id="preferences" class="preferences" hidden role="dialog" aria-modal="true" aria-labelledby="preferences-title"><form id="preferences-form" class="preferences-box"><button id="preferences-close" class="icon-btn preferences-close" type="button" aria-label="Fechar">×</button><h2 id="preferences-title">Suas instruções</h2><p>Defina preferências que a Siart deve considerar nas conversas. Elas ficam salvas neste navegador.</p><label for="custom-instructions">Como você quer que a Siart responda?</label><textarea id="custom-instructions" rows="6" maxlength="3000" placeholder="Ex.: Prefiro explicações detalhadas, exemplos práticos e respostas em português…"></textarea><label for="voice-select">Voz da Siart</label><div class="preferences-row"><select id="voice-select"></select><button class="btn-sm" id="voice-test" type="button">Testar voz</button></div><p id="voice-hint" class="p-note"></p><div class="preferences-actions"><button class="btn-sm" id="preferences-cancel" type="button">Cancelar</button><button class="btn-sm primary" type="submit">Salvar</button></div><p id="preferences-status" class="p-note" role="status"></p></form></div>
+<div id="login" class="login" hidden>
+  <div class="login-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="login-fade" aria-hidden="true"></div>
+  <section class="login-box" aria-labelledby="login-title">
+    <div class="login-mark"><svg class="logo"><use href="#moon"/></svg></div>
+    <p class="login-eyebrow">NAIRBO · INTELLIGENCE</p>
+    <h2 id="login-title">Sua próxima ideia começa aqui.</h2>
+    <p class="login-subtitle">Entre na sua conta para continuar com a Siart.</p>
+    <a id="google-login" class="google-login" href="/auth/google"><span class="google-g" aria-hidden="true">G</span><span>Continuar com Google</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+    <div id="login-divider" class="login-divider"><span>ou</span></div>
+    <form id="login-form" class="login-code-form" hidden>
+      <label for="code">Código de acesso</label>
+      <input id="code" type="password" autocomplete="current-password">
+      <button class="btn-new" type="submit">Entrar</button>
+    </form>
+    <p id="login-err" class="err" role="alert" hidden></p>
+    <p class="login-legal">Ao continuar, você concorda com os Termos de Serviço e a Política de Privacidade.</p>
+  </section>
+</div>
+<script src="/filekinds.js?v=2.0.0"></script>
+<script src="/app.js?v=2.0.0"></script>
+<script src="/project.js"></script>
+</body>
+</html>
