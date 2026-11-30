@@ -12,32 +12,82 @@ permissions:
 jobs:
   unpack:
     runs-on: ubuntu-latest
+
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Descompactar ZIP
+      - name: Validar e extrair ZIP
         run: |
-          mkdir -p temp
-          unzip -o siart-fase1.zip -d temp
+          set -Eeuo pipefail
 
-          if [ -d "temp/siart_work/siart" ]; then
-            cp -a temp/siart_work/siart/. .
-          elif [ -d "temp/siart" ]; then
-            cp -a temp/siart/. .
-          else
-            cp -a temp/. .
+          ZIP="siart-fase1.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ERRO: ZIP não encontrado na raiz."
+            exit 1
           fi
 
+          unzip -tq "$ZIP"
+
           rm -rf temp
-          rm -f siart-fase1.zip
+          mkdir temp
+
+          unzip -oq "$ZIP" -d temp
+
+          if [ -d "temp/siart_work/siart" ]; then
+            SOURCE="temp/siart_work/siart"
+          elif [ -d "temp/siart" ]; then
+            SOURCE="temp/siart"
+          elif [ -f "temp/package.json" ] && [ -d "temp/src" ]; then
+            SOURCE="temp"
+          else
+            echo "ERRO: Estrutura do projeto não reconhecida."
+            find temp -maxdepth 4 -print
+            exit 1
+          fi
+
+          echo "Projeto encontrado em: $SOURCE"
+
+          rsync -av --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            "$SOURCE/" ./
+
+          if [ ! -f "package.json" ]; then
+            echo "ERRO: package.json não foi copiado."
+            exit 1
+          fi
+
+          echo "Arquivos copiados:"
+          git status --short
+
+          rm -rf temp
 
       - name: Salvar alterações
         run: |
+          set -Eeuo pipefail
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add -A
+
           if ! git diff --cached --quiet; then
-            git commit -m "Descompacta projeto Siart [skip ci]"
+            git diff --cached --stat
+            git commit -m "Atualiza projeto Siart [skip ci]"
+            git push
+          else
+            echo "Nenhuma alteração nos arquivos."
+          fi
+
+      - name: Remover ZIP após atualização
+        run: |
+          rm -f siart-fase1.zip
+
+          git add -A
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Remove ZIP processado [skip ci]"
             git push
           fi
