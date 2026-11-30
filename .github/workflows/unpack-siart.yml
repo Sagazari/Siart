@@ -17,56 +17,52 @@ jobs:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Validar e extrair ZIP
+      - name: Extrair e atualizar projeto
+        shell: bash
         run: |
-          set -Eeuo pipefail
+          set -euo pipefail
 
           ZIP="siart-fase1.zip"
+          EXTRACT="$RUNNER_TEMP/siart-extract"
 
           if [ ! -f "$ZIP" ]; then
-            echo "ERRO: ZIP não encontrado na raiz."
+            echo "ZIP não encontrado."
             exit 1
           fi
 
           unzip -tq "$ZIP"
+          mkdir -p "$EXTRACT"
+          unzip -oq "$ZIP" -d "$EXTRACT"
 
-          rm -rf temp
-          mkdir temp
-
-          unzip -oq "$ZIP" -d temp
-
-          if [ -d "temp/siart_work/siart" ]; then
-            SOURCE="temp/siart_work/siart"
-          elif [ -d "temp/siart" ]; then
-            SOURCE="temp/siart"
-          elif [ -f "temp/package.json" ] && [ -d "temp/src" ]; then
-            SOURCE="temp"
+          if [ -d "$EXTRACT/siart_work/siart" ]; then
+            SOURCE="$EXTRACT/siart_work/siart"
+          elif [ -d "$EXTRACT/siart" ]; then
+            SOURCE="$EXTRACT/siart"
+          elif [ -f "$EXTRACT/package.json" ]; then
+            SOURCE="$EXTRACT"
           else
-            echo "ERRO: Estrutura do projeto não reconhecida."
-            find temp -maxdepth 4 -print
+            echo "Estrutura do ZIP não reconhecida."
+            find "$EXTRACT" -maxdepth 4 -type f
             exit 1
           fi
 
-          echo "Projeto encontrado em: $SOURCE"
+          echo "Copiando projeto de: $SOURCE"
 
-          rsync -av --delete \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            "$SOURCE/" ./
+          cp -a "$SOURCE"/. ./
 
-          if [ ! -f "package.json" ]; then
-            echo "ERRO: package.json não foi copiado."
+          if [ ! -f package.json ]; then
+            echo "ERRO: package.json não encontrado na raiz."
             exit 1
           fi
 
-          echo "Arquivos copiados:"
+          echo "Arquivos atualizados:"
           git status --short
 
-          rm -rf temp
+          rm -f "$ZIP"
 
-      - name: Salvar alterações
+      - name: Registrar atualização
         run: |
-          set -Eeuo pipefail
+          set -e
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -74,20 +70,8 @@ jobs:
           git add -A
 
           if ! git diff --cached --quiet; then
-            git diff --cached --stat
             git commit -m "Atualiza projeto Siart [skip ci]"
             git push
           else
-            echo "Nenhuma alteração nos arquivos."
-          fi
-
-      - name: Remover ZIP após atualização
-        run: |
-          rm -f siart-fase1.zip
-
-          git add -A
-
-          if ! git diff --cached --quiet; then
-            git commit -m "Remove ZIP processado [skip ci]"
-            git push
+            echo "Nenhuma alteração detectada."
           fi
