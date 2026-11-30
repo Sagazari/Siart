@@ -12,66 +12,26 @@ permissions:
 jobs:
   unpack:
     runs-on: ubuntu-latest
-
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
-
-      - name: Extrair e atualizar projeto
-        shell: bash
+      - name: Descompactar ZIP
         run: |
-          set -euo pipefail
-
-          ZIP="siart-fase1.zip"
-          EXTRACT="$RUNNER_TEMP/siart-extract"
-
-          if [ ! -f "$ZIP" ]; then
-            echo "ZIP não encontrado."
-            exit 1
-          fi
-
-          unzip -tq "$ZIP"
-          mkdir -p "$EXTRACT"
-          unzip -oq "$ZIP" -d "$EXTRACT"
-
-          if [ -d "$EXTRACT/siart_work/siart" ]; then
-            SOURCE="$EXTRACT/siart_work/siart"
-          elif [ -d "$EXTRACT/siart" ]; then
-            SOURCE="$EXTRACT/siart"
-          elif [ -f "$EXTRACT/package.json" ]; then
-            SOURCE="$EXTRACT"
+          mkdir -p temp
+          unzip -o siart-fase1.zip -d temp
+          if [ -d "temp/siart" ]; then
+            cp -a temp/siart/. .
           else
-            echo "Estrutura do ZIP não reconhecida."
-            find "$EXTRACT" -maxdepth 4 -type f
-            exit 1
+            cp -a temp/. .
           fi
-
-          echo "Copiando projeto de: $SOURCE"
-
-          cp -a "$SOURCE"/. ./
-
-          if [ ! -f package.json ]; then
-            echo "ERRO: package.json não encontrado na raiz."
-            exit 1
-          fi
-
-          echo "Arquivos atualizados:"
-          git status --short
-
-          rm -f "$ZIP"
-
-      - name: Registrar atualização
+          rm -rf temp
+          rm -f siart-fase1.zip
+      - name: Salvar alterações
         run: |
-          set -e
-
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
           git add -A
-
           if ! git diff --cached --quiet; then
-            git commit -m "Atualiza projeto Siart [skip ci]"
+            git commit -m "Descompacta projeto Siart [skip ci]"
             git push
-          else
-            echo "Nenhuma alteração detectada."
           fi
