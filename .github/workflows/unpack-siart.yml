@@ -21,7 +21,9 @@ jobs:
           mkdir -p temp
           unzip -o siart-fase1.zip -d temp
 
-          if [ -d "temp/siart" ]; then
+          if [ -d "temp/siart_work/siart" ]; then
+            cp -a temp/siart_work/siart/. .
+          elif [ -d "temp/siart" ]; then
             cp -a temp/siart/. .
           else
             cp -a temp/. .
