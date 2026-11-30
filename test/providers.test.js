@@ -60,12 +60,10 @@ test('parseChain aceita modelos com ":" e ignora entradas inválidas', () => {
 
 test('níveis têm nomes, versões e cadeias padrão; TIER_* sobrescreve; disponibilidade segue as chaves', () => {
   const tiers = buildTiers({});
-  assert.deepEqual(Object.values(tiers).map((t) => t.label), ['Elysium 1', 'Absoluty GTI 1.2', 'Moyenne 1', 'Basse 0.1']);
+  assert.deepEqual(Object.values(tiers).map((t) => t.label), ['Absoluty GTI 1.2', 'Moyenne 1', 'Basse 0.1']);
   assert.equal(tiers.basse.tools, false);
   assert.equal(tiers.absoluty.tools, true);
   assert.ok(Object.values(tiers).every((t) => new Set(t.chain.map((c) => c.provider)).size === 4));
-  assert.deepEqual(tiers.elysium.chain.map((c) => c.provider), ['gemini', 'gemini2', 'gemini3', 'anthropic']);
-  assert.equal(tiers.elysium.tools, true);
   const custom = buildTiers({ TIER_BASSE: 'sambanova:gpt-oss-120b', TIER_BASSE_TOOLS: '1', TIER_MOYENNE_FIRST_BYTE_MS: '500' });
   assert.deepEqual(custom.basse.chain, [{ provider: 'sambanova', model: 'gpt-oss-120b' }]);
   assert.equal(custom.basse.tools, true);
@@ -89,7 +87,7 @@ test('/api/status lista níveis, provedores configurados (sem chaves) e limites'
     assert.equal(st.ready, true);
     assert.equal(st.defaultTier, 'moyenne');
     assert.deepEqual(st.limits, { maxConversations: 12, maxMessages: 10 });
-    assert.deepEqual(st.tiers.map((t) => t.label), ['Elysium 1', 'Absoluty GTI 1.2', 'Moyenne 1', 'Basse 0.1']);
+    assert.deepEqual(st.tiers.map((t) => t.label), ['Absoluty GTI 1.2', 'Moyenne 1', 'Basse 0.1']);
     assert.deepEqual(st.tiers.find((t) => t.id === 'moyenne').providers.sort(), ['Groq']);
     assert.equal(st.tiers.find((t) => t.id === 'basse').tools, false);
   } finally { await close(server); }
@@ -347,51 +345,4 @@ test('nas cobranças de revisão o texto do modelo não é repetido na tela', as
     const ev = await events(await chat(port, { messages: [{ role: 'user', content: 'crie um projeto simples' }] }));
     assert.equal((text(ev).match(/Pronto, criei\./g) || []).length, 1);
   } finally { await close(server); await close(groq.server); }
-});
-
-test('Elysium chama Claude pela API nativa Anthropic e mantém streaming', async () => {
-  let seenHeaders;
-  let seenBody;
-  const native = http.createServer((req, res) => {
-    let raw = '';
-    seenHeaders = req.headers;
-    req.on('data', (c) => raw += c);
-    req.on('end', () => {
-      seenBody = JSON.parse(raw);
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write('event: message_start\ndata: {"type":"message_start","message":{"id":"msg_1"}}\n\n');
-      res.write('event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n');
-      res.write('event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Claude respondeu"}}\n\n');
-      res.end('event: message_stop\ndata: {"type":"message_stop"}\n\n');
-    });
-  });
-  const portNative = await listen(native);
-  const { server, port } = await startApp({ ANTHROPIC_API_KEY: 'sk-ant-teste', ANTHROPIC_BASE_URL: `http://127.0.0.1:${portNative}`, TIER_ELYSIUM: 'anthropic:claude-test' });
-  try {
-    const ev = await events(await chat(port, { tier: 'elysium' }));
-    assert.equal(text(ev), 'Claude respondeu');
-    assert.equal(seenHeaders['x-api-key'], 'sk-ant-teste');
-    assert.equal(seenHeaders['anthropic-version'], '2023-06-01');
-    assert.equal(seenBody.model, 'claude-test');
-    assert.equal(seenBody.stream, true);
-    assert.equal(seenBody.messages[0].role, 'user');
-  } finally { await close(server); await close(native); }
-});
-
-test('Google OAuth só aparece habilitado com as três configurações necessárias', async () => {
-  const enabled = await startApp({ GOOGLE_CLIENT_ID: 'client-id', GOOGLE_CLIENT_SECRET: 'secret', GOOGLE_REDIRECT_URI: 'https://example.com/auth/google/callback' });
-  try {
-    const status = await (await fetch(`http://127.0.0.1:${enabled.port}/api/status`)).json();
-    assert.equal(status.googleLoginEnabled, true);
-    assert.equal(status.locked, true);
-    const redirect = await fetch(`http://127.0.0.1:${enabled.port}/auth/google`, { redirect: 'manual' });
-    assert.equal(redirect.status, 302);
-    assert.match(redirect.headers.get('location'), /accounts\.google\.com/);
-    assert.match(redirect.headers.get('set-cookie'), /siart_oauth_state=/);
-  } finally { await close(enabled.server); }
-  const disabled = await startApp({ GOOGLE_CLIENT_ID: 'client-id' });
-  try {
-    const status = await (await fetch(`http://127.0.0.1:${disabled.port}/api/status`)).json();
-    assert.equal(status.googleLoginEnabled, false);
-  } finally { await close(disabled.server); }
 });

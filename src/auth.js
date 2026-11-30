@@ -30,23 +30,4 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(sha256(String(a)), sha256(String(b)));
 }
 
-
-function signGoogleSession(user, secret, now = Date.now()) {
-  const payload = Buffer.from(JSON.stringify({ sub: String(user.sub || ''), email: String(user.email || ''), name: String(user.name || ''), iat: now })).toString('base64url');
-  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-  return `${payload}.${sig}`;
-}
-function verifyGoogleSession(token, secret, now = Date.now()) {
-  try {
-    const [payload, signature] = String(token || '').split('.');
-    if (!payload || !signature) return null;
-    const expected = crypto.createHmac('sha256', secret).update(payload).digest();
-    const actual = Buffer.from(signature, 'base64url');
-    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
-    const user = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!user.email || !user.sub || !Number.isFinite(user.iat) || now - user.iat > 30 * 86400_000 || user.iat > now + 60_000) return null;
-    return user;
-  } catch { return null; }
-}
-
-module.exports = { parseCookies, serializeCookie, appendCookie, newClientId, isClientId, sessionValue, safeEqual, signGoogleSession, verifyGoogleSession };
+module.exports = { parseCookies, serializeCookie, appendCookie, newClientId, isClientId, sessionValue, safeEqual };

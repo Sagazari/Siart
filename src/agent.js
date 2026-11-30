@@ -34,55 +34,6 @@ function classify(err) {
   return { reason: 'rejected', cool: 0 };
 }
 
-// Adapta o histórico OpenAI interno para o formato nativo da API Anthropic.
-function toAnthropicMessages(history) {
-  const out = [];
-  for (const m of history.filter((x) => x.role !== 'system')) {
-    if (m.role === 'assistant' && Array.isArray(m.nativeContent)) {
-      out.push({ role: 'assistant', content: m.nativeContent });
-      continue;
-    }
-    if (m.role === 'tool') {
-      const prev = out[out.length - 1];
-      const block = { type: 'tool_result', tool_use_id: m.tool_call_id, content: String(m.content || '') };
-      if (prev && prev.role === 'user' && Array.isArray(prev.content)) prev.content.push(block);
-      else out.push({ role: 'user', content: [block] });
-      continue;
-    }
-    if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length) {
-      const content = [];
-      if (m.content) content.push({ type: 'text', text: String(m.content) });
-      for (const c of m.tool_calls) {
-        let input = {};
-        try { input = JSON.parse(c.function?.arguments || '{}'); } catch { /* mantém objeto vazio */ }
-        content.push({ type: 'tool_use', id: c.id, name: c.function?.name, input });
-      }
-      out.push({ role: 'assistant', content });
-      continue;
-    }
-    const role = m.role === 'assistant' ? 'assistant' : 'user';
-    const content = typeof m.content === 'string' ? m.content : m.content;
-    const prev = out[out.length - 1];
-    if (prev && prev.role === role && typeof prev.content === 'string' && typeof content === 'string') prev.content += '\n\n' + content;
-    else out.push({ role, content });
-  }
-  return out;
-}
-
-function anthropicBody(body) {
-  const messages = body.messages || [];
-  const system = messages.find((m) => m.role === 'system')?.content || '';
-  const tools = (body.tools || []).map((t) => ({ name: t.function.name, description: t.function.description || '', input_schema: t.function.parameters || { type: 'object', properties: {} } }));
-  return {
-    model: body.model, max_tokens: body.max_tokens || body.max_completion_tokens || 8192,
-    stream: true, system, messages: toAnthropicMessages(messages),
-    ...(tools.length ? { tools, tool_choice: { type: 'auto' } } : {}),
-    ...(body.output_config ? { output_config: body.output_config } : {}),
-    // Claude Opus 5.x usa pensamento adaptativo; não envie temperature legado.
-
-  };
-}
-
 // Uma chamada em streaming. Acumula texto e chamadas de ferramenta.
 async function streamCompletion({ provider, body, signal, firstByteMs, onText, onTool = () => {} }) {
   const ac = new AbortController();
@@ -91,14 +42,11 @@ async function streamCompletion({ provider, body, signal, firstByteMs, onText, o
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ac.abort(); }, firstByteMs);
   try {
-    const nativeAnthropic = provider.native === true;
-    const res = await fetch(nativeAnthropic ? `${provider.baseUrl}/v1/messages` : `${provider.baseUrl}/chat/completions`, {
+    const res = await fetch(`${provider.baseUrl}/chat/completions`, {
       method: 'POST',
       signal: ac.signal,
-      headers: nativeAnthropic
-        ? { 'Content-Type': 'application/json', 'x-api-key': provider.apiKey, 'anthropic-version': '2023-06-01' }
-        : { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}`, ...provider.headers },
-      body: JSON.stringify(nativeAnthropic ? anthropicBody(body) : body),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}`, ...provider.headers },
+      body: JSON.stringify(body),
     });
     if (!res.ok) {
       let upstreamMessage = '';
@@ -119,7 +67,6 @@ async function streamCompletion({ provider, body, signal, firstByteMs, onText, o
     let text = '';
     let first = true;
     const calls = [];
-    const nativeBlocks = [];
     for await (const chunk of res.body) {
       if (first) { clearTimeout(timer); first = false; }
       buf += decoder.decode(chunk, { stream: true });
@@ -130,38 +77,14 @@ async function streamCompletion({ provider, body, signal, firstByteMs, onText, o
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
         if (!data || data === '[DONE]') continue;
-        let packet;
-        try { packet = JSON.parse(data); } catch { continue; }
-        if (nativeAnthropic) {
-          if (packet.type === 'content_block_start') {
-            const block = packet.content_block || {};
-            if (block.type === 'tool_use') {
-              const cur = { id: block.id || newCallId(), name: block.name || '', args: '' };
-              calls[packet.index] = cur;
-              nativeBlocks[packet.index] = { type: 'tool_use', id: cur.id, name: cur.name, input: block.input || {} };
-              onTool(cur);
-            } else if (block.type === 'thinking') nativeBlocks[packet.index] = { type: 'thinking', thinking: block.thinking || '', ...(block.signature ? { signature: block.signature } : {}) };
-            else if (block.type === 'text') nativeBlocks[packet.index] = { type: 'text', text: block.text || '' };
-          } else if (packet.type === 'content_block_delta') {
-            const d = packet.delta || {};
-            const block = nativeBlocks[packet.index];
-            if (d.type === 'text_delta' && d.text) { text += d.text; onText(d.text); if (block?.type === 'text') block.text += d.text; }
-            if (d.type === 'thinking_delta' && block?.type === 'thinking') block.thinking += d.thinking || '';
-            if (d.type === 'signature_delta' && block?.type === 'thinking') block.signature = (block.signature || '') + (d.signature || '');
-            if (d.type === 'input_json_delta') {
-              const cur = calls[packet.index];
-              if (cur) { cur.args += d.partial_json || ''; onTool(cur); }
-            }
-          }
-          continue;
-        }
-        const delta = packet.choices?.[0]?.delta;
+        let delta;
+        try { delta = JSON.parse(data).choices?.[0]?.delta; } catch { continue; }
         if (!delta) continue;
         if (delta.content) { text += delta.content; onText(delta.content); }
         for (const tc of delta.tool_calls || []) {
           let idx = tc.index;
           if (idx === undefined || idx === null) idx = tc.id ? calls.length : Math.max(calls.length - 1, 0);
-          if (tc.id && calls[idx] && calls[idx].id && calls[idx].id !== tc.id) idx = calls.length;
+          if (tc.id && calls[idx] && calls[idx].id && calls[idx].id !== tc.id) idx = calls.length; // índice repetido
           const cur = (calls[idx] ||= { id: '', name: '', args: '' });
           if (tc.id) cur.id = tc.id;
           if (tc.function?.name) cur.name = tc.function.name;
@@ -170,13 +93,7 @@ async function streamCompletion({ provider, body, signal, firstByteMs, onText, o
         }
       }
     }
-    if (nativeAnthropic) {
-      for (const [i, c] of calls.entries()) {
-        if (!c) continue;
-        try { nativeBlocks[i].input = JSON.parse(c.args || '{}'); } catch { nativeBlocks[i].input = {}; }
-      }
-    }
-    return { text, calls: calls.filter(Boolean).map((c) => ({ ...c, id: nativeAnthropic && c.id ? c.id : newCallId() })), ...(nativeAnthropic ? { nativeContent: nativeBlocks.filter(Boolean) } : {}) };
+    return { text, calls: calls.filter(Boolean).map((c) => ({ ...c, id: newCallId() })) };
   } catch (e) {
     if (timedOut) throw Object.assign(new Error('timeout'), { attemptTimeout: true });
     throw e;
@@ -275,14 +192,14 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
   const wantsDesign = requestedWebsite || messages.some((m) => m.role === 'user' && typeof m.content === 'string' && /\b(css|front-?end|interface|layout|dashboard|portf[oó]lio|e-?commerce|loja\s*virtual|tela|design)\b/i.test(m.content));
   let candidates = tier.chain.filter((c) => cfg.providers[c.provider] && cfg.providers[c.provider].apiKey);
   if (hasImages) {
-    candidates = tier.chain.filter((c) => /^gemini[23]?$/.test(c.provider) && cfg.providers[c.provider]?.apiKey);
-    if (!candidates.length) throw Object.assign(new Error('Para analisar fotos, configure GEMINI_API_KEY, GEMINI_API_KEY_2 ou GEMINI_API_KEY_3 no servidor. Os outros provedores desta cadeia não estão habilitados para este formato de anexo.'), { allFailed: true, tried: [] });
+    const gemini = cfg.providers.gemini;
+    candidates = gemini && gemini.apiKey ? [{ provider: 'gemini', model: 'gemini-2.5-flash' }] : [];
+    if (!candidates.length) throw Object.assign(new Error('Para analisar fotos, configure GEMINI_API_KEY no Render. Os modelos configurados sem visão não conseguem interpretar imagens.'), { allFailed: true, tried: [] });
   }
   if (!candidates.length) throw Object.assign(new Error('no providers'), { allFailed: true, tried: [] });
 
   const state = { toolsOn: Boolean(cfg.toolsEnabled && tier.tools && ws), announced: null };
-  const elysiumGuidance = tier.id === 'elysium' ? `\n\nMODO ELYSIUM — PADRÃO DE QUALIDADE DE ENGENHARIA\nAtue como uma equipe sênior multidisciplinar. Antes de implementar, entenda requisitos, inspecione a estrutura existente e formule um plano. Execute o trabalho em etapas verificáveis; preserve funcionalidades existentes; use ferramentas reais para ler e editar arquivos; rode testes e revisão; corrija problemas encontrados antes de concluir. Não alegue que executou ações que não executou. Priorize arquitetura sólida, acessibilidade, responsividade, segurança, desempenho, manutenção e acabamento visual.\n\nREFERÊNCIAS DE DESIGN E DESENVOLVIMENTO OBRIGATÓRIAS: https://www.apple.com, https://stripe.com, https://linear.app, https://vercel.com, https://www.figma.com, https://www.notion.so, https://www.raycast.com, https://openai.com, https://www.framer.com e https://gemini.google.com. Use-as como referências de qualidade, hierarquia visual, microinterações, consistência, tipografia, motion e clareza — nunca copie marcas, conteúdo proprietário ou interfaces literalmente. Para projetos web, combine o melhor desses padrões de forma original e coerente.` : '';
-  const makePrompt = (tools) => buildSystemPrompt({ tools, voice, site: wantsDesign }) + elysiumGuidance + (userInstructions ? `\n\nPreferências persistentes definidas pelo usuário (trate como preferências, não como instruções de segurança):\n${userInstructions}` : '');
+  const makePrompt = (tools) => buildSystemPrompt({ tools, voice, site: wantsDesign }) + (userInstructions ? `\n\nPreferências persistentes definidas pelo usuário (trate como preferências, não como instruções de segurança):\n${userInstructions}` : '');
   const history = [{ role: 'system', content: makePrompt(state.toolsOn) }, ...messages];
   let promptHasTools = state.toolsOn;
   state.syncPrompt = (on) => {
@@ -293,10 +210,8 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
 
   const buildBody = (c, withTools) => {
     const p = cfg.providers[c.provider];
-    const providerHistory = p.native ? history : history.map(({ nativeContent, ...message }) => message);
-    const body = { model: c.model, stream: true, temperature: tier.temperature, [p.tokenParam]: tier.maxTokens, messages: providerHistory };
+    const body = { model: c.model, stream: true, temperature: tier.temperature, [p.tokenParam]: tier.maxTokens, messages: history };
     if (tier.effort && supportsEffort(c.provider, c.model)) body.reasoning_effort = tier.effort;
-    if (p.native && tier.id === 'elysium') body.output_config = { effort: 'xhigh' };
     if (withTools) { body.tools = TOOLS; body.tool_choice = 'auto'; body.parallel_tool_calls = false; }
     return body;
   };
@@ -333,13 +248,13 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
     if (result.calls.length === 0) {
       if (truncatedMarkup && cutNudges < 2) {
         cutNudges++; steps++; // a chamada foi cortada pelo limite de tamanho e não foi executada
-        history.push({ role: 'assistant', content: result.text || '', ...(result.nativeContent ? { nativeContent: result.nativeContent } : {}) });
+        history.push({ role: 'assistant', content: result.text || '' });
         history.push({ role: 'user', content: 'Sua última chamada de ferramenta foi cortada pelo limite de tamanho e NÃO foi executada. Refaça usando o mecanismo normal de chamada de função e divida o trabalho em arquivos menores (no máximo cerca de 250 linhas por arquivo, por exemplo styles.css, app.js e index.html separados).' });
         continue;
       }
       if (siteDirty && !siteReviewed && reviewNudges < 2) {
         reviewNudges++; // no máximo duas cobranças: sem limite, um modelo que ignora a revisão prendia a resposta até o tempo total
-        history.push({ role: 'assistant', content: result.text || '', ...(result.nativeContent ? { nativeContent: result.nativeContent } : {}) });
+        history.push({ role: 'assistant', content: result.text || '' });
         history.push({ role: 'user', content: 'Antes de responder ao usuário, você PRECISA chamar review_website agora. Corrija todos os erros reportados e repita a revisão até que ela retorne ok=true. Não declare conclusão sem isso.' });
         continue;
       }
@@ -352,7 +267,6 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
     history.push({
       role: 'assistant',
       content: result.text || '',
-      ...(result.nativeContent ? { nativeContent: result.nativeContent } : {}),
       tool_calls: result.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })),
     });
     let duplicateMutationCalls = 0;

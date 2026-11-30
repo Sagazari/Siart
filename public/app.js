@@ -1030,8 +1030,8 @@
   new MutationObserver(updateJump).observe(el.messages, { childList: true, subtree: true });
 
   // ---------- Acesso restrito (opcional) ----------
-  const login = { box: document.getElementById('login'), form: document.getElementById('login-form'), code: document.getElementById('code'), err: document.getElementById('login-err'), google: document.getElementById('google-login'), or: document.querySelector('.login-or'), codeSection: document.getElementById('code-login-section') };
-  function showLogin() { login.box.hidden = false; if (login.codeSection && !login.codeSection.hidden) login.code.focus(); else login.google?.focus(); }
+  const login = { box: document.getElementById('login'), form: document.getElementById('login-form'), code: document.getElementById('code'), err: document.getElementById('login-err') };
+  function showLogin() { login.box.hidden = false; const code = document.getElementById('code'); if (code && !login.form.hidden) code.focus(); }
   window.addEventListener('siart:auth', showLogin);
   login.form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1047,29 +1047,17 @@
     } catch (err) { login.err.textContent = err.message; login.err.hidden = false; }
   });
 
-  // Ripple de toque/clique: expansão branca a partir do ponto pressionado.
-  document.addEventListener('click', (event) => {
-    const button = event.target.closest('button');
-    if (!button || button.disabled || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const rect = button.getBoundingClientRect();
-    button.classList.add('siart-ripple-host');
-    const ripple = document.createElement('span');
-    ripple.className = 'siart-ripple';
-    ripple.style.left = `${event.clientX - rect.left}px`;
-    ripple.style.top = `${event.clientY - rect.top}px`;
-    const radius = Math.hypot(Math.max(event.clientX - rect.left, rect.right - event.clientX), Math.max(event.clientY - rect.top, rect.bottom - event.clientY));
-    ripple.style.setProperty('--ripple-scale', String(Math.max(8, radius / 6)));
-    button.append(ripple);
-    ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
-  }, { passive: true });
-
   // ---------- Inicialização ----------
   function checkStatus() {
     fetch('/api/status').then((r) => r.json()).then((s) => {
-      if (login.google) login.google.hidden = !s.googleLoginEnabled;
-      if (login.or) login.or.hidden = !s.googleLoginEnabled;
-      if (login.codeSection) login.codeSection.hidden = !s.codeLoginEnabled;
-      if (s.locked) { showLogin(); return; }
+      if (s.locked) {
+        const google = document.getElementById('google-login');
+        const divider = document.getElementById('login-divider');
+        if (google) google.hidden = !s.oauthEnabled;
+        if (divider) divider.hidden = !(s.oauthEnabled && s.accessCodeEnabled);
+        login.form.hidden = !s.accessCodeEnabled;
+        showLogin(); return;
+      }
       tiers = s.tiers || [];
       if (s.limits) limits = s.limits;
       renderTiers(s.defaultTier);
