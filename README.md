@@ -46,7 +46,7 @@ Só entram na cadeia os provedores com chave configurada. Com **apenas a chave d
 
 | Variável | Obrigatória | Padrão | Uso |
 |---|---|---|---|
-| `GROQ_API_KEY`, `GEMINI_API_KEY` (ou `GOOGLE_API_KEY`), `OPENROUTER_API_KEY`, `SAMBANOVA_API_KEY`, `SAMBANOVA_API_KEY` | pelo menos uma | – | chaves secretas; nunca vão ao navegador nem aos logs |
+| `GROQ_API_KEY`, `GEMINI_API_KEY` + opcional `GEMINI_API_KEY_2` (ou `GOOGLE_API_KEY`), `OPENROUTER_API_KEY`, `SAMBANOVA_API_KEY`, `SAMBANOVA_API_KEY` | pelo menos uma | – | chaves secretas; nunca vão ao navegador nem aos logs |
 | `ACCESS_CODE` | recomendada | – | senha do site. Sem ela, qualquer pessoa com o link usa suas cotas |
 | `DEFAULT_TIER` | não | `moyenne` | nível inicial |
 | `TIER_ABSOLUTY` / `TIER_MOYENNE` / `TIER_BASSE` | não | ver acima | cadeia de modelos do nível |
@@ -69,7 +69,7 @@ A variável `GROQ_MODEL` da versão anterior não existe mais: use `TIER_*`.
 
 1. Suba esta pasta para um repositório no GitHub (o `.gitignore` já exclui `.env` e `data/`).
 2. No Render: **New → Blueprint** apontando para o repositório (usa o `render.yaml`), ou crie um **Web Service** com Build `npm install`, Start `npm start`, Health Check `/health`.
-3. Em **Environment**, preencha ao menos uma chave de IA (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` ou `SAMBANOVA_API_KEY`) e o `ACCESS_CODE`.
+3. Em **Environment**, preencha ao menos uma chave de IA (`GROQ_API_KEY`, `GEMINI_API_KEY` (e opcional `GEMINI_API_KEY_2`) ou `SAMBANOVA_API_KEY`) e o `ACCESS_CODE`.
 4. Abra a URL. Se aparecer o aviso vermelho sobre chaves, nenhuma chave foi lida.
 
 **Atenção ao plano gratuito:** o disco local é apagado a cada reinício e deploy, então os arquivos dos projetos somem. Para persistir, use um plano pago com disco (veja o bloco comentado no `render.yaml`). O serviço gratuito também hiberna sem uso.
@@ -98,7 +98,7 @@ A variável `GROQ_MODEL` da versão anterior não existe mais: use `TIER_*`.
 
 ## Diagnóstico de provedores
 
-- OpenRouter: a cadeia padrão usa `nvidia/nemotron-3-ultra-550b-a55b:free` (ID completo do modelo gratuito). Se você definiu `TIER_ABSOLUTY`, `TIER_MOYENNE` ou `TIER_BASSE` no Render, essa variável substitui a cadeia padrão; atualize/remova IDs antigos nela.
+- OpenRouter não faz parte das cadeias padrão. Ele pode ser reativado manualmente por `TIER_*`, mas confirme antes se o modelo escolhido está disponível no seu plano. Para Gemini, `GEMINI_API_KEY_2` permite uma segunda chave/projeto: se a primeira falhar por autenticação ou limite, a Siart tenta a segunda.
 - OpenRouter: use `OPENROUTER_API_KEY` válida. Modelos gratuitos têm limites próprios de requisições e podem ficar temporariamente indisponíveis.
 - Para conferir o motivo exato de uma falha, abra **Render → serviço Siart → Logs** e procure `provider_failed`; o log inclui provedor, modelo, status HTTP e mensagem retornada pelo gateway, sem registrar a chave secreta.
 

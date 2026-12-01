@@ -106,7 +106,8 @@ async function streamCompletion({ provider, body, signal, firstByteMs, onText, o
 
 // Tenta os provedores do nível em ordem. Só troca de provedor se nada foi enviado ao usuário nessa tentativa.
 async function completeWithFallback({ cfg, tier, candidates, buildBody, call, state, signal, send, log, taskId, health, onText, deferFinal = false }) {
-  const isCool = (c) => health.cooling(c.provider) || health.cooling(`${c.provider}:${c.model}`);
+  const healthKey = (c) => c.keyIndex === undefined ? c.provider : `${c.provider}:key${c.keyIndex}`;
+  const isCool = (c) => health.cooling(healthKey(c)) || health.cooling(`${c.provider}:${c.model}`);
   const healthy = candidates.filter((c) => !isCool(c));
   // se todos estão em pausa, tenta mesmo assim, na ordem original
   const ordered = healthy.length ? [...healthy, ...candidates.filter((c) => isCool(c))] : [...candidates];
@@ -114,7 +115,8 @@ async function completeWithFallback({ cfg, tier, candidates, buildBody, call, st
 
   for (let i = 0; i < ordered.length; i++) {
     const c = ordered[i];
-    const provider = cfg.providers[c.provider];
+    const baseProvider = cfg.providers[c.provider];
+    const provider = c.apiKey ? { ...baseProvider, apiKey: c.apiKey } : baseProvider;
     let emitted = false;
     const announce = () => {
       if (state.announced === c) return;
@@ -158,6 +160,7 @@ async function completeWithFallback({ cfg, tier, candidates, buildBody, call, st
       if (!result.text && !result.calls.length) throw Object.assign(new Error('empty'), { emptyResponse: true });
       announce();
       if (call.useTools && !result.calls.length && bufferedChunks.length && !deferFinal) { emitted = true; bufferedChunks.forEach(onText); }
+      health.clear(healthKey(c));
       health.clear(c.provider);
       const at = candidates.indexOf(c); // a próxima chamada da tarefa começa por quem funcionou
       if (at > 0) { candidates.splice(at, 1); candidates.unshift(c); }
@@ -174,7 +177,7 @@ async function completeWithFallback({ cfg, tier, candidates, buildBody, call, st
       }
       if (emitted) throw err; // já houve saída parcial: refazer duplicaria texto
       const k = classify(err);
-      health.mark(k.modelLevel ? `${c.provider}:${c.model}` : c.provider, k.cool);
+      health.mark(k.modelLevel ? `${c.provider}:${c.model}` : healthKey(c), k.cool);
       tried.push({ provider: c.provider, reason: k.reason });
       log({ level: 'warn', event: 'provider_failed', taskId, provider: c.provider, model: c.model, reason: k.reason, status: err.upstreamStatus, upstreamMessage: err.upstreamMessage || undefined });
       const next = ordered[i + 1];
@@ -193,10 +196,15 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
   const requestedWebsite = messages.some((m) => m.role === 'user' && typeof m.content === 'string' && /\b(site|website|p[aá]gina|landing\s*page|html|web\s*app)\b/i.test(m.content));
   // Só o prompt usa a lista ampla: o buffer de entrega (deferFinal) continua restrito a pedidos de site.
   const wantsDesign = requestedWebsite || messages.some((m) => m.role === 'user' && typeof m.content === 'string' && /\b(css|front-?end|interface|layout|dashboard|portf[oó]lio|e-?commerce|loja\s*virtual|tela|design)\b/i.test(m.content));
-  let candidates = tier.chain.filter((c) => cfg.providers[c.provider] && cfg.providers[c.provider].apiKey);
+  const expandKeys = (items) => items.flatMap((c) => {
+    const p = cfg.providers[c.provider];
+    const keys = p?.apiKeys?.length ? p.apiKeys : (p?.apiKey ? [p.apiKey] : []);
+    return keys.map((apiKey, keyIndex) => ({ ...c, apiKey, keyIndex }));
+  });
+  let candidates = expandKeys(tier.chain.filter((c) => cfg.providers[c.provider] && (cfg.providers[c.provider].apiKeys?.length || cfg.providers[c.provider].apiKey)));
   if (hasImages) {
     const gemini = cfg.providers.gemini;
-    candidates = gemini && gemini.apiKey ? [{ provider: 'gemini', model: 'gemini-2.5-flash' }] : [];
+    candidates = expandKeys(gemini && (gemini.apiKeys?.length || gemini.apiKey) ? [{ provider: 'gemini', model: 'gemini-2.5-flash' }] : []);
     if (!candidates.length) throw Object.assign(new Error('Para analisar fotos, configure GEMINI_API_KEY no Render. Os modelos configurados sem visão não conseguem interpretar imagens.'), { allFailed: true, tried: [] });
   }
   if (!candidates.length) throw Object.assign(new Error('no providers'), { allFailed: true, tried: [] });

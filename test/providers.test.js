@@ -63,7 +63,7 @@ test('níveis têm nomes, versões e cadeias padrão; TIER_* sobrescreve; dispon
   assert.deepEqual(Object.values(tiers).map((t) => t.label), ['Absoluty GTI 1.2', 'Elysium 1.0', 'Siart Code 1.0', 'Moyenne 1', 'Basse 0.1']);
   assert.equal(tiers.basse.tools, false);
   assert.equal(tiers.absoluty.tools, true);
-  assert.ok(Object.values(tiers).every((t) => new Set(t.chain.map((c) => c.provider)).size === 4));
+  assert.ok(Object.values(tiers).every((t) => new Set(t.chain.map((c) => c.provider)).size === 3));
   const custom = buildTiers({ TIER_BASSE: 'sambanova:gpt-oss-120b', TIER_BASSE_TOOLS: '1', TIER_MOYENNE_FIRST_BYTE_MS: '500' });
   assert.deepEqual(custom.basse.chain, [{ provider: 'sambanova', model: 'gpt-oss-120b' }]);
   assert.equal(custom.basse.tools, true);
@@ -75,6 +75,9 @@ test('níveis têm nomes, versões e cadeias padrão; TIER_* sobrescreve; dispon
   assert.equal(tierAvailable(tiers.moyenne, only), true);
   assert.equal(tierAvailable(custom.basse, only), false);
   assert.equal(buildProviders({ GOOGLE_API_KEY: 'g' }).gemini.apiKey, 'g');
+  const twoGemini = buildProviders({ GEMINI_API_KEY: 'g1', GEMINI_API_KEY_2: 'g2' });
+  assert.deepEqual(twoGemini.gemini.apiKeys, ['g1', 'g2']);
+  assert.equal(twoGemini.gemini.apiKey, 'g1');
   assert.equal(buildProviders({}).gemini.baseUrl, 'https://generativelanguage.googleapis.com/v1beta/openai');
 });
 
