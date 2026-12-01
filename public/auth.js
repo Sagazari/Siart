@@ -45,56 +45,59 @@
     setTimeout(() => w.remove(), 1200);
   }, { passive: true });
 
-  // ================= Fundo de quebra-cabeça em movimento =================
-  const PALETTE = ['#10b981', '#f59e0b', '#ef4444', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#eab308', '#22d3ee', '#6366f1', '#84cc16'];
+  // ================= Fundo em fileiras horizontais =================
+  // Quadrados alinhados em linhas; cada linha desliza horizontalmente
+  // em sentido oposto à linha vizinha, sem rotação ou peças espalhadas.
+  const TILE_COLORS = ['#10b981', '#0f766e', '#2563eb', '#7c3aed', '#d97706', '#db2777', '#0891b2'];
   function startPuzzle(canvas) {
     const ctx = canvas.getContext('2d');
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let tiles = [], W = 0, H = 0, raf = 0;
-    const seeded = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    let rows = [], W = 0, H = 0, raf = 0, last = 0, elapsed = 0;
     function layout() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       W = window.innerWidth; H = window.innerHeight;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const rng = seeded(20261130), out = [], minS = Math.min(W, H) * 0.17;
-      (function split(x, y, w, hh, d) {
-        if (d >= 5 || (w < minS * 1.9 && hh < minS * 1.9) || (d >= 2 && rng() < 0.2)) { out.push({ x, y, w, h: hh }); return; }
-        const vertical = w / hh > 1.15 ? true : (hh / w > 1.15 ? false : rng() < 0.5), r = 0.34 + rng() * 0.32;
-        if (vertical) { split(x, y, w * r, hh, d + 1); split(x + w * r, y, w * (1 - r), hh, d + 1); }
-        else { split(x, y, w, hh * r, d + 1); split(x, y + hh * r, w, hh * (1 - r), d + 1); }
-      })(-20, -20, W + 40, H * 0.82 + 20, 0);
-      tiles = out.map((t, i) => ({
-        ...t, color: PALETTE[Math.floor(rng() * PALETTE.length)], phase: rng() * 6.28, sp: 0.28 + rng() * 0.35, amp: 5 + rng() * 11,
-        rot: (rng() - 0.5) * 0.03, knob: Math.floor(rng() * 4), z: rng(), i,
-      })).sort((a, b) => a.z - b.z);
+      const size = Math.max(42, Math.min(82, Math.round(W / 10)));
+      const gap = Math.max(8, Math.round(size * 0.16));
+      const pitch = size + gap;
+      const count = Math.ceil(W / pitch) + 3;
+      const rowCount = Math.ceil(H * 0.78 / pitch) + 1;
+      rows = Array.from({ length: rowCount }, (_, r) => ({
+        y: r * pitch - size * 0.15,
+        size, gap, pitch, count,
+        direction: r % 2 === 0 ? 1 : -1,
+        speed: 13 + (r % 3) * 4,
+        offset: r % 2 === 0 ? 0 : pitch * 0.5,
+        colors: Array.from({ length: count }, (_, i) => TILE_COLORS[(i + r * 2) % TILE_COLORS.length])
+      }));
     }
-    function shade(hex, k) {
-      const n = parseInt(hex.slice(1), 16), f = (v) => Math.max(0, Math.min(255, Math.round(v + (k > 0 ? (255 - v) * k : v * k))));
-      return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
-    }
-    function rr(x, y, w, hh, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + hh, r); ctx.arcTo(x + w, y + hh, x, y + hh, r); ctx.arcTo(x, y + hh, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
     function frame(ms) {
-      const t = ms / 1000, g = 7;
+      if (last) elapsed += Math.min(0.05, (ms - last) / 1000);
+      last = ms;
       ctx.clearRect(0, 0, W, H);
-      for (const k of tiles) {
-        const dx = Math.sin(t * k.sp + k.phase) * k.amp, dy = Math.cos(t * k.sp * 0.8 + k.phase) * k.amp;
-        const cx = k.x + k.w / 2 + dx, cy = k.y + k.h / 2 + dy, w = k.w - g * 2, hh = k.h - g * 2;
-        ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.sin(t * k.sp * 0.6 + k.phase) * k.rot);
-        const grad = ctx.createLinearGradient(-w / 2, -hh / 2, w / 2, hh / 2);
-        const pulse = 0.06 * Math.sin(t * 0.7 + k.phase);
-        grad.addColorStop(0, shade(k.color, 0.14 + pulse)); grad.addColorStop(1, shade(k.color, -0.16 + pulse));
-        ctx.fillStyle = grad; rr(-w / 2, -hh / 2, w, hh, Math.min(18, w / 4, hh / 4)); ctx.fill();
-        // "pino" de quebra-cabeça em um dos lados
-        const kr = Math.min(w, hh) * 0.13; let bx = 0, by = 0;
-        if (k.knob === 0) by = -hh / 2; else if (k.knob === 1) bx = w / 2; else if (k.knob === 2) by = hh / 2; else bx = -w / 2;
-        ctx.fillStyle = shade(k.color, 0.02); ctx.beginPath(); ctx.arc(bx, by, kr, 0, 6.2832); ctx.fill();
-        ctx.restore();
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r], cycle = row.pitch * 2;
+        const shift = ((row.offset + elapsed * row.speed * row.direction) % cycle + cycle) % cycle;
+        for (let i = -2; i < row.count; i++) {
+          const x = i * row.pitch + shift - row.pitch;
+          const y = row.y;
+          ctx.fillStyle = row.colors[(i + row.count * 2) % row.count];
+          ctx.globalAlpha = 0.78;
+          const radius = Math.max(5, row.size * 0.12);
+          ctx.beginPath();
+          ctx.roundRect(x, y, row.size, row.size, radius);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,.12)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
       }
+      ctx.globalAlpha = 1;
       if (!reduce) raf = requestAnimationFrame(frame);
     }
     layout(); frame(0);
-    const onResize = () => { layout(); if (reduce) frame(0); };
+    const onResize = () => { layout(); if (reduce) frame(last); };
     window.addEventListener('resize', onResize);
     if (!reduce) raf = requestAnimationFrame(frame);
     return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); };
