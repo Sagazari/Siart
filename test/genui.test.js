@@ -314,3 +314,25 @@ test('cliente trata os eventos ui.* e filtra por conta', () => {
   assert.match(html, /genui\.js/); assert.match(html, /id="nickname-input"/);
   assert.ok(html.indexOf('genui.js') < html.indexOf('app.js?'));
 });
+
+test('limite por minuto curto: espera o tempo pedido e tenta de novo em vez de falhar', async () => {
+  let calls = 0;
+  const up = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      calls++;
+      if (calls === 1) { res.writeHead(429, { 'Content-Type': 'application/json', 'retry-after': '1' }); return res.end(JSON.stringify({ error: { message: 'Rate limit reached. Please try again in 1s.' } })); }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'resposta ok' } }] })}\n\n`); res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const sv = await start({ GROQ_API_KEY: 'k', GROQ_BASE_URL: `http://127.0.0.1:${up.address().port}/v1` });
+  try {
+    const c = await login(sv.base);
+    const evs = parseSse(await (await post(sv.base, '/api/chat', { messages: [{ role: 'user', content: 'oi' }], tier: 'basse' }, c)).text());
+    assert.equal(text(evs), 'resposta ok');
+    assert.equal(evs.at(-1).ev, 'task.completed');
+    assert.equal(calls, 2);
+  } finally { await sv.close(); up.closeAllConnections?.(); up.close(); }
+});

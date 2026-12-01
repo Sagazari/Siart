@@ -113,6 +113,7 @@ async function completeWithFallback({ cfg, tier, candidates, buildBody, call, st
   // se todos estão em pausa, tenta mesmo assim, na ordem original
   const ordered = healthy.length ? [...healthy, ...candidates.filter((c) => isCool(c))] : [...candidates];
   const tried = [];
+  const waits = []; // esperas sugeridas pelos provedores em limites por minuto (segundos)
 
   for (let i = 0; i < ordered.length; i++) {
     const c = ordered[i];
@@ -179,10 +180,26 @@ async function completeWithFallback({ cfg, tier, candidates, buildBody, call, st
       if (emitted) throw err; // já houve saída parcial: refazer duplicaria texto
       const k = classify(err);
       health.mark(k.modelLevel ? `${c.provider}:${c.model}` : healthKey(c), k.cool);
+      const wait = k.reason === 'rate_limit' ? (err.retryAfter || Number((/try again in ([\d.]+)s/i.exec(err.upstreamMessage || '') || [])[1]) || 0) : 0;
       tried.push({ provider: c.provider, reason: k.reason });
+      if (wait > 0) waits.push(wait);
       log({ level: 'warn', event: 'provider_failed', taskId, provider: c.provider, model: c.model, reason: k.reason, status: err.upstreamStatus, upstreamMessage: err.upstreamMessage || undefined });
       const next = ordered[i + 1];
-      if (!next) throw Object.assign(new Error('all providers failed'), { allFailed: true, tried });
+      if (!next) {
+        // Limite por minuto estourado em todos: se a espera é curta, aguarda e tenta a cadeia de novo uma vez.
+        if (!state.rateRetried && waits.length && Math.min(...waits) <= 40) {
+          state.rateRetried = true;
+          const ms = Math.ceil(Math.min(...waits) * 1000) + 500;
+          send('model.fallback', { from: c.provider, fromName: provider.name, to: c.provider, toName: provider.name, reason: 'rate_limit' });
+          await new Promise((resolve) => { const id = setTimeout(resolve, ms); signal.addEventListener('abort', () => { clearTimeout(id); resolve(); }, { once: true }); });
+          if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+          for (const x of ordered) { health.clear(healthKey(x)); health.clear(x.provider); }
+          tried.length = 0; waits.length = 0;
+          i = -1;
+          continue;
+        }
+        throw Object.assign(new Error('all providers failed'), { allFailed: true, tried });
+      }
       send('model.fallback', { from: c.provider, fromName: provider.name, to: next.provider, toName: cfg.providers[next.provider].name, reason: k.reason });
     }
   }
@@ -338,7 +355,12 @@ async function runAgent(opts) {
     onError: (e) => { log({ level: 'warn', event: 'ui_component_rejected', taskId, code: e.code, type: e.type, detail: e.detail }); send('ui.error', { code: e.code, message: e.message }); },
   });
   const wrapped = (event, data) => (event === 'message.delta' ? extractor.push(data.text) : send(event, data));
-  try { await runAgentCore({ ...opts, ui: true, send: wrapped }); } finally { extractor.flush(); }
+  // O trecho do prompt sobre componentes só vai quando o pedido sugere tabela/lista (ou já há componentes no histórico):
+  // poupa tokens, que são o gargalo nos limites por minuto dos provedores gratuitos.
+  const textOf = (m) => (typeof m.content === 'string' ? m.content : (m.content || []).map((p) => p.text || '').join(' '));
+  const lastUser = [...opts.messages].reverse().find((m) => m.role === 'user');
+  const wantsUi = opts.messages.some((m) => textOf(m).includes('siart-ui')) || /\b(tabelas?|listas?|checklists?|tarefas?|compar\w+|planilhas?|cronogramas?|roteiros?|to-?do)\b/i.test(lastUser ? textOf(lastUser) : '');
+  try { await runAgentCore({ ...opts, ui: wantsUi, send: wrapped }); } finally { extractor.flush(); }
 }
 
 module.exports = { runAgent, streamCompletion, createHealth, classify };
