@@ -1,5 +1,5 @@
 
-name: Descompactar Siart
+name: Atualizar Siart pelo ZIP
 
 on:
   push:
@@ -10,60 +10,75 @@ permissions:
   contents: write
 
 jobs:
-  unpack:
+  atualizar:
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Descompactar ZIP
+      - name: Verificar ZIP
+        id: zip
         run: |
-          set -e
+          if [ -f "siart-fase1.zip" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "ZIP não encontrado."
+          fi
 
-          mkdir -p temp
-          unzip -o siart-fase1.zip -d temp
+      - name: Extrair e atualizar projeto
+        if: steps.zip.outputs.found == 'true'
+        run: |
+          set -euo pipefail
 
-          if [ ! -d "temp/siart" ]; then
-            echo "ERRO: pasta siart não encontrada."
+          EXTRACT_DIR="$RUNNER_TEMP/siart-extraido"
+          mkdir -p "$EXTRACT_DIR"
+
+          unzip -q siart-fase1.zip -d "$EXTRACT_DIR"
+
+          PACKAGE_JSON=$(find "$EXTRACT_DIR" -maxdepth 4 -name package.json -type f -print -quit)
+
+          if [ -z "$PACKAGE_JSON" ]; then
+            echo "ERRO: package.json não encontrado."
             exit 1
           fi
 
-          echo "Copiando arquivos para a raiz..."
-          cp -av temp/siart/. .
+          SOURCE_DIR=$(dirname "$PACKAGE_JSON")
 
-          rm -rf temp
+          if [ ! -f "$SOURCE_DIR/src/server.js" ]; then
+            echo "ERRO: estrutura da Siart inválida."
+            exit 1
+          fi
 
-          echo "Verificando arquivos copiados:"
-          ls -la
-          echo "Versão do projeto:"
-          cat package.json
+          echo "Versão encontrada:"
+          node -p "require('$SOURCE_DIR/package.json').version"
 
-      - name: Salvar alterações
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            "$SOURCE_DIR/" "$GITHUB_WORKSPACE/"
+
+          rm -f siart-fase1.zip
+
+      - name: Salvar alterações no GitHub
+        if: steps.zip.outputs.found == 'true'
         run: |
-          set -e
+          set -euo pipefail
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add -A
 
-          echo "Alterações detectadas:"
+          echo "Arquivos modificados:"
           git diff --cached --stat
 
-          if ! git diff --cached --quiet; then
-            git commit -m "Atualiza projeto Siart [skip ci]"
-            git push
-          else
-            echo "ATENÇÃO: Git não detectou diferenças nos arquivos."
+          if git diff --cached --quiet; then
+            echo "O ZIP é idêntico aos arquivos atuais."
+            exit 0
           fi
 
-      - name: Remover ZIP
-        run: |
-          rm -f siart-fase1.zip
-          git add -A
-
-          if ! git diff --cached --quiet; then
-            git commit -m "Remove ZIP processado [skip ci]"
-            git push
-          fi
+          git commit -m "Atualiza projeto Siart pelo ZIP [skip ci]"
+          git push origin HEAD:main
