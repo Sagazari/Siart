@@ -35,6 +35,11 @@ function createAccounts({ dataDir, env = process.env, log = () => {} }) {
     if (parts.length !== 3 || parts[0] !== 'v1' || !eq(parts[2], hmac('sess', parts[1]))) return null;
     try { const p = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')); return p.exp > now && EMAIL_RE.test(p.e) ? p.e : null; } catch { return null; }
   }
+  // Sessão deslizante: quem usa o site continua conectado. Renova quando restam menos de 23 dos 30 dias.
+  function sessionNeedsRefresh(value, now = Date.now()) {
+    const parts = String(value || '').split('.');
+    try { const p = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')); return p.exp - now < (SESSION_DAYS - 7) * 86_400_000; } catch { return false; }
+  }
   const signState = (nonce) => `${nonce}.${hmac('oauth', nonce)}`;
   const checkState = (cookie, queryState) => {
     const [nonce, sig] = String(cookie || '').split('.');
@@ -57,6 +62,15 @@ function createAccounts({ dataDir, env = process.env, log = () => {} }) {
     const u = getUser(email) || { email, plan: 'free', planUntil: 0, period: null, planChosen: false, createdAt: now };
     u.name = String(name || u.name || '').slice(0, 120); u.picture = /^https:\/\//.test(picture) ? picture.slice(0, 500) : (u.picture || ''); u.lastLoginAt = now;
     return saveUser(u);
+  }
+
+  // Apelido: como a pessoa quer ser chamada. Só letras, números, espaço e . ' ’ -; até 40 caracteres.
+  const cleanNickname = (v) => String(v || '').normalize('NFC').replace(/[^\p{L}\p{N} .'’-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  function setNickname(email, nickname) {
+    const u = getUser(email); if (!u) return null;
+    const n = cleanNickname(nickname);
+    if (n) u.nickname = n; else delete u.nickname;
+    saveUser(u); return n;
   }
 
   // ---------- Google (OAuth 2.0, fluxo de código no servidor) ----------
@@ -144,7 +158,7 @@ function createAccounts({ dataDir, env = process.env, log = () => {} }) {
 
   return {
     googleConfigured, googleAuthUrl, googleExchange, signState, checkState,
-    signSession, verifySession, clientIdFor, getUser, saveUser, upsertUser, normEmail,
+    signSession, verifySession, sessionNeedsRefresh, setNickname, cleanNickname, clientIdFor, getUser, saveUser, upsertUser, normEmail,
     verifyKiwifySignature, applyKiwify, detectPlan, kiwifyConfigured: Boolean(kiwifyToken),
     encryptToken, decryptToken, getGithubToken, setGithub, clearGithub, saveSupport, PLAN_ORDER,
   };

@@ -8,7 +8,7 @@ Plataforma de IA para engenharia de software: chat com streaming, projeto de arq
 cp .env.example .env        # preencha GROQ_API_KEY
 node --env-file=.env src/server.js
 # abra http://localhost:3000
-npm test                    # 42 testes, sem rede externa
+npm test                    # testes automatizados, sem rede externa
 ```
 
 ## Níveis de IA
@@ -90,7 +90,7 @@ A variável `GROQ_MODEL` da versão anterior não existe mais: use `TIER_*`.
 - **Editor simples (textarea).** Não é o Monaco: não tem realce de sintaxe nem autocompletar. Trocar exige carregar o Monaco de uma CDN ou hospedá-lo e ajustar a CSP.
 - **Sem execução de código, testes ou terminal.** A prévia é só para HTML estático e JavaScript de navegador.
 - **Anexos limitados:** imagens são redimensionadas e enviadas para análise via Gemini; arquivos de texto/código suportados podem ser anexados. ZIP, PDF e documentos Office não são interpretados nesta versão.
-- **Sem banco de dados:** o histórico de conversas fica só no navegador.
+- **Sem banco de dados:** o histórico de conversas fica no navegador e, com login por conta, em arquivos JSON em `DATA_DIR/chats/`. No plano gratuito do Render o disco é apagado a cada reinício: sem um disco persistente (veja `render.yaml`) as contas, os planos e as conversas do servidor também se perdem.
 - **Rate limit em memória:** vale para uma instância só.
 - Não foi testado com Groq, Gemini, SambaNova ou OpenRouter reais nem em navegador real neste ambiente; os testes usam provedores simulados. Gemini e OpenRouter podem diferir em detalhes do streaming de tool calls; se algum falhar, o log mostra `provider_failed` e a Siart passa ao próximo.
 - Gemini 2.5 Pro e outros modelos podem exigir faturamento ativo na conta; sem ele, o provedor retorna 429 ou 403 e a Siart troca.
@@ -178,3 +178,26 @@ Não há pesquisa web integrada ao agente, conectores externos/MCP, automação 
 - Sem Google configurado e fora de produção, o app abre como antes (modo local). Em `NODE_ENV=production` o login é obrigatório.
 - Pedidos de suporte ficam em `DATA_DIR/support/`; usuários em `DATA_DIR/users/`.
 
+
+
+## Siart AI 1.8.0 — Generative UI (Fase 1), conversas por conta e apelido
+
+**Generative UI, Fase 1 (protocolo, validação e registro).** Quando uma interface ajuda mais que texto, a Siart responde em texto e anexa um bloco de código com a linguagem `siart-ui` contendo um JSON `{ "type", "props" }`. O fluxo é:
+
+| Camada | Onde | O que faz |
+|---|---|---|
+| Component Registry | `src/ui/registry.js` | Única lista de componentes permitidos (hoje `table` e `checklist`), com esquema, normalização e limites. Também gera o trecho do prompt, então o modelo só conhece o que está registrado. |
+| Schema Validator | `src/ui/schema.js` | Validador sem dependências (o projeto não usa npm): copia só campos conhecidos, limita tamanhos, remove caracteres de controle. |
+| Structured Output Layer | `src/ui/protocol.js` | Fica entre o modelo e o SSE: tira os blocos do texto (mesmo cortados em qualquer ponto do stream), valida, limita a 3 por resposta e 24 mil caracteres por bloco. |
+| Orquestração | `src/agent.js` (`runAgent`) | Envolve o agente atual. Eventos novos: `ui.preparing`, `ui.component`, `ui.error`. Texto, ferramentas, planos e fallback de provedores não mudaram. |
+| UI Renderer + Interaction Handler | `public/genui.js` | Desenha só tipos registrados, com `textContent` (nunca HTML). Marcações do checklist são salvas na conversa. |
+
+O modelo nunca controla permissões, execução de código nem o que é aceito. Bloco inválido, desconhecido ou grande demais é descartado, o texto da resposta fica intacto e a interface mostra um aviso com **Tentar novamente**. `GENERATIVE_UI=0` desliga tudo. O modo voz não usa componentes. Mensagens antigas continuam iguais. O histórico enviado ao modelo inclui os componentes anteriores (com as marcações atuais), para pedidos como "adicione mais itens" na próxima fase.
+
+**Conversas por conta.** Com login, as conversas têm uma chave local por conta e uma cópia em `DATA_DIR/chats/` (`GET/PUT /api/chats`, reconstruída por lista de permissões a cada gravação). Trocar de conta no mesmo navegador não mistura conversas; as de antes das contas vão para a primeira conta que entrar. Exclusões usam lápides para não ressuscitar em outro aparelho. Conflito entre aparelhos: vale a conversa alterada por último.
+
+**Continuar conectado.** A sessão já durava 30 dias; agora ela renova sozinha enquanto a pessoa usa o site, e uma sessão válida cujo cadastro sumiu do disco recria a conta gratuita em vez de deslogar. Se mesmo assim pedir login a cada visita, confira `SESSION_SECRET` fixo e disco persistente.
+
+**Apelido.** "Quer que eu te chame como?" na tela inicial (com o texto de apoio embaixo) e em Configurações. Depois de salvo: "Seja bem-vindo(a) Nome!". O nome também vai ao prompt (`POST /api/profile`).
+
+**Ainda não existe (fases 2 a 5):** formulários, provas, gráficos, calculadoras, linhas do tempo, cenários HTML em iframe isolado, exportação e pedidos de alteração de componentes.

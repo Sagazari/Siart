@@ -1,4 +1,5 @@
 'use strict';
+const { describeForPrompt: describeUi } = require('./ui/registry');
 
 // Prompt de sistema da Siart, dividido em módulos para manter cada regra fácil de achar e ajustar.
 // Ordem de prioridade quando houver conflito: segurança e honestidade > pedido do usuário > estas diretrizes de estilo.
@@ -131,6 +132,17 @@ Você tem ferramentas para trabalhar no projeto do usuário (uma pasta de arquiv
 const NO_TOOLS = `# Capacidades nesta sessão
 Você conversa por texto. Nesta sessão NÃO há ferramentas para criar, salvar ou editar arquivos, executar código ou ler anexos binários. Nunca diga que criou, salvou, executou, testou ou analisou algo que não fez. Quando o pedido exigir essas ações, explique a limitação em uma frase e entregue a melhor alternativa em texto (por exemplo, o código completo em um bloco, com instruções de uso).`;
 
+const UI_PROTOCOL_HEAD = `# Componentes interativos (Generative UI)
+Além de texto, você pode anexar à resposta componentes interativos que aparecem no chat, quando uma interface ajuda mais do que texto. Regras:
+- Texto primeiro. Responda sempre em texto; o componente complementa a resposta e nunca a substitui. A maioria das respostas NÃO precisa de componente. Use um só quando o usuário pedir ou quando a estrutura (comparar várias dimensões, acompanhar itens marcáveis) ficar claramente melhor assim.
+- Formato: um bloco de código com a linguagem siart-ui, contendo UM objeto JSON válido {"type": "...", "props": {...}}. Sem comentários, sem vírgulas sobrando, sem texto dentro do bloco. No máximo 3 blocos por resposta.
+- Só existem os tipos listados abaixo. Não invente tipos nem campos. Todo texto é mostrado como texto puro: não coloque HTML, scripts, CSS nem links dentro do JSON.
+- Se os dados forem exemplos inventados por você, marque "illustrative": true. Dados que o usuário forneceu ou fatos que você conhece não são ilustrativos. Nunca invente números e apresente como reais.
+- Se o pedido pedir algo que não está na lista (formulário, prova, gráfico, calculadora, linha do tempo...), responda em texto e Markdown, sem prometer um componente que não existe.
+- Só diga que criou um componente se emitiu o bloco. Blocos siart-ui de mensagens anteriores mostram componentes que você já criou; para alterar um, emita um bloco novo e completo.
+
+Tipos disponíveis:`;
+
 const VOICE = `# Modo voz (ativo)
 A resposta será lida em voz alta por síntese de fala. Portanto:
 - Fale em frases curtas e naturais, como numa conversa. Em geral, de duas a cinco frases, a menos que a pessoa peça detalhes.
@@ -144,7 +156,7 @@ A resposta será lida em voz alta por síntese de fala. Portanto:
 const DESIGN_BRIEF = `# Interfaces (resumo)
 Quando o pedido envolver telas ou páginas, entregue algo que pareça produto real: hierarquia clara, tipografia e espaçamento consistentes, contraste adequado, estados de hover, foco e erro, responsividade e acessibilidade. Se o usuário pedir um site completo, aplique o roteiro profissional de sites.`;
 
-function buildSystemPrompt({ tools, voice = false, site = false, editable = [] } = {}) {
+function buildSystemPrompt({ tools, voice = false, site = false, editable = [], ui = false, userName = '' } = {}) {
   const parts = [IDENTITY, HONESTY, COMMUNICATION, ENGINEERING, SECURITY];
   if (site) parts.push(WEB_CRAFT, SITE_PLAYBOOK); else parts.push(DESIGN_BRIEF);
   if (tools) {
@@ -153,6 +165,8 @@ function buildSystemPrompt({ tools, voice = false, site = false, editable = [] }
   } else {
     parts.push(NO_TOOLS);
   }
+  if (ui && !voice) parts.push(`${UI_PROTOCOL_HEAD}\n\n${describeUi()}`);
+  if (userName) parts.push(`# Nome do usuário\nO usuário pediu para ser chamado de \"${userName}\". Use o nome de vez em quando e com naturalidade, sem repetir em toda resposta.`);
   if (voice) parts.push(VOICE);
   return parts.join('\n\n');
 }

@@ -37,15 +37,19 @@
   let pendingAttachments = [];
 
   // ---------- Persistência (localStorage deste navegador) ----------
-  function load() {
+  // Com login por conta, cada conta tem a própria chave local e também uma cópia no servidor.
+  let acct = null;
+  const storeKey = () => (acct ? STORE + ':' + acct.email : STORE);
+  function load(key = STORE) {
     try {
-      const s = JSON.parse(localStorage.getItem(STORE));
-      if (s && Array.isArray(s.chats)) return s;
+      const s = JSON.parse(localStorage.getItem(key));
+      if (s && Array.isArray(s.chats)) return { deleted: {}, ...s };
     } catch { /* armazenamento indisponível ou corrompido */ }
-    return { chats: [], activeId: null };
+    return { chats: [], activeId: null, deleted: {} };
   }
-  function save() {
-    const write = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); return true; } catch { return false; } };
+  function save() { persistLocal(); scheduleSync(); }
+  function persistLocal() {
+    const write = () => { try { localStorage.setItem(storeKey(), JSON.stringify(state)); return true; } catch { return false; } };
     if (write()) return;
     // Cota cheia: libera espaço tirando as imagens das mensagens mais antigas (a mais recente é mantida).
     const act = state.chats.find((c) => c.id === state.activeId) || null;
@@ -57,6 +61,78 @@
     for (const { m } of old) { m.attachments.forEach((a) => { a.dataUrl = null; }); if (write()) return; }
   }
   const active = () => state.chats.find((c) => c.id === state.activeId) || null;
+  const forget = (id) => { (state.deleted ||= {})[id] = Date.now(); }; // lápide: impede a conversa excluída de voltar pela sincronização
+
+  // ---------- Sincronização das conversas com a conta (servidor) ----------
+  let syncTimer = null;
+  let syncReady = false;
+  const isWorking = (c) => c.messages.some((m) => m.role === 'assistant' && m.working);
+  const syncPayload = () => ({
+    activeId: state.activeId, deleted: state.deleted || {},
+    chats: state.chats.map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, messages: c.messages.filter((m) => !m.working).map((m) => ({ ...m, attachments: (m.attachments || []).map((a) => ({ name: a.name, type: a.type })) })) })),
+  });
+  async function pushNow() {
+    clearTimeout(syncTimer); syncTimer = null;
+    if (!acct || !syncReady || streaming) return;
+    try { await fetch('/api/chats', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(syncPayload()) }); } catch { /* sem rede: tenta no próximo salvamento */ }
+  }
+  function scheduleSync() { if (!acct || !syncReady) return; clearTimeout(syncTimer); syncTimer = setTimeout(pushNow, 1500); }
+  function mergeServer(s) {
+    const dead = { ...(s.deleted || {}) };
+    for (const [id, ts] of Object.entries(state.deleted || {})) if (ts > (dead[id] || 0)) dead[id] = ts;
+    state.deleted = dead;
+    const byId = new Map(state.chats.map((c) => [c.id, c]));
+    for (const sc of s.chats || []) {
+      if ((dead[sc.id] || 0) >= (sc.updatedAt || 0)) continue;
+      const lc = byId.get(sc.id);
+      if (!lc) state.chats.push(sc);
+      else if ((sc.updatedAt || 0) > (lc.updatedAt || 0) && !isWorking(lc)) Object.assign(lc, { title: sc.title, updatedAt: sc.updatedAt, messages: sc.messages });
+    }
+    state.chats = state.chats.filter((c) => isWorking(c) || (dead[c.id] || 0) < (c.updatedAt || 0));
+    if (!state.chats.some((c) => c.id === state.activeId)) state.activeId = (s.activeId && state.chats.some((c) => c.id === s.activeId)) ? s.activeId : null;
+  }
+  async function adoptAccount(account) {
+    const same = acct && acct.email === account.email;
+    acct = account;
+    fillNickname();
+    const note = $('side-note'); if (note) note.textContent = 'Suas conversas ficam salvas na sua conta.';
+    if (same) return;
+    syncReady = false;
+    let next = load(storeKey());
+    if (!next.chats.length) { // conversas de antes das contas passam para a primeira conta que entra neste navegador
+      const legacy = load(STORE);
+      if (legacy.chats.length) { next = legacy; try { localStorage.removeItem(STORE); } catch { /* ok */ } }
+    }
+    if (!streaming) state = next;
+    renderAll();
+    try { const r = await fetch('/api/chats', { credentials: 'same-origin' }); if (r.ok) mergeServer(await r.json()); } catch { /* offline: segue com as conversas locais */ }
+    syncReady = true;
+    persistLocal(); pushNow(); renderAll();
+  }
+  window.addEventListener('siart:status', (e) => { const s = e.detail || {}; if (s.account) adoptAccount(s.account); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pushNow(); });
+
+  // ---------- Apelido: "Quer que eu te chame como?" ----------
+  async function saveNickname(value) {
+    const r = await fetch('/api/profile', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname: value }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Não foi possível salvar agora.');
+    if (acct) acct.nickname = j.nickname || '';
+    fillNickname();
+    const c = active(); if (!c || !c.messages.length) renderMessages();
+    return j.nickname || '';
+  }
+  function fillNickname() {
+    const sec = $('nickname-sec'); if (!sec) return;
+    sec.hidden = !acct;
+    const input = $('nickname-input'); if (input && acct && document.activeElement !== input) input.value = acct.nickname || '';
+  }
+  $('nickname-save')?.addEventListener('click', async () => {
+    const out = $('nickname-status'); out.className = 'set-note';
+    try { const n = await saveNickname($('nickname-input').value); out.className = 'set-note set-ok'; out.textContent = n ? 'Pronto! Vou te chamar de ' + n + '.' : 'Apelido removido.'; }
+    catch (err) { out.className = 'set-note set-bad'; out.textContent = err.message; }
+  });
+  $('nickname-input')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('nickname-save').click(); } });
 
   // Títulos curtos pelo assunto/intenção, não uma cópia crua da primeira mensagem.
   function subjectTitle(text, attachmentName = '') {
@@ -313,6 +389,7 @@
       del.innerHTML = '<svg class="ico"><use href="#i-trash"/></svg>';
       del.addEventListener('click', () => {
         if (isWorking || !confirm('Excluir esta conversa? Essa ação não pode ser desfeita.')) return;
+        forget(c.id);
         state.chats = state.chats.filter((x) => x.id !== c.id);
         if (state.activeId === c.id) state.activeId = null;
         save(); renderAll();
@@ -405,6 +482,15 @@
       bubble.textContent = ''; // sem animação duplicada de três pontos; o status da Lua já indica atividade
     } else { bubble.innerHTML = md(m.content); if (live) applyReveal(bubble, m); }
     wrap.append(bubble);
+    if (m.role === 'assistant' && m.ui && m.ui.length && window.SiartGenUI) {
+      m.ui.forEach((c) => wrap.append(window.SiartGenUI.render(c, { onChange: () => { const chat = state.chats.find((x) => x.messages.includes(m)); if (chat) chat.updatedAt = Date.now(); save(); } })));
+    }
+    if (m.role === 'assistant' && m.uiErrors && !live) {
+      const note = document.createElement('div'); note.className = 'ui-note';
+      const msg = document.createElement('span'); msg.textContent = 'Não consegui montar ' + (m.uiErrors > 1 ? 'alguns componentes' : 'um componente') + ' desta resposta. O texto acima está completo.'; note.append(msg);
+      const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'btn-sm retry-btn'; retry.textContent = 'Tentar novamente'; note.append(retry);
+      wrap.append(note);
+    }
     if (m.role === 'assistant' && m.content && !live) { const actions = document.createElement('div'); actions.className = 'message-actions'; const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'message-action copy-answer'; copy.textContent = 'Copiar resposta'; copy.dataset.copy = 'answer'; actions.append(copy);
       if ('speechSynthesis' in window) { const listen = document.createElement('button'); listen.type = 'button'; listen.className = 'message-action listen-answer'; listen.setAttribute('aria-label', 'Ouvir a resposta'); listen.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-volume"/></svg><span>Ouvir</span>'; actions.append(listen); }
       wrap.append(actions); }
@@ -426,6 +512,21 @@
     if (!chat || chat.messages.length === 0) {
       col.innerHTML = '<div class="empty"><div class="logo-wrap"><svg class="logo"><use href="#moon"/></svg></div><h2>Como posso ajudar?</h2>' +
         '<p>Converse, aprenda, pesquise, planeje ou crie. Vamos começar pela sua ideia.</p><div class="chips"></div></div>';
+      if (acct) {
+        const title = col.querySelector('h2'), sub = col.querySelector('.empty p');
+        if (acct.nickname) { title.textContent = 'Seja bem-vindo(a) ' + acct.nickname + '!'; sub.textContent = 'Como posso ajudar hoje? Converse, aprenda, pesquise, planeje ou crie.'; }
+        else {
+          const form = document.createElement('form'); form.className = 'name-form';
+          const label = document.createElement('label'); label.setAttribute('for', 'name-ask'); label.textContent = 'Quer que eu te chame como?';
+          const row = document.createElement('div'); row.className = 'name-row';
+          const input = document.createElement('input'); input.id = 'name-ask'; input.type = 'text'; input.maxLength = 40; input.autocomplete = 'nickname'; input.placeholder = 'Seu nome ou apelido';
+          const btn = document.createElement('button'); btn.type = 'submit'; btn.className = 'btn-sm primary'; btn.textContent = 'Salvar';
+          const hint = document.createElement('p'); hint.className = 'name-hint'; hint.textContent = 'Assim a Siart te recebe pelo nome. Você muda isso quando quiser em Configurações.';
+          row.append(input, btn); form.append(label, row, hint);
+          form.addEventListener('submit', async (ev) => { ev.preventDefault(); if (!input.value.trim()) return; btn.disabled = true; try { await saveNickname(input.value); } catch (err) { hint.textContent = err.message; hint.classList.add('bad'); btn.disabled = false; } });
+          sub.after(form);
+        }
+      }
       const chips = col.querySelector('.chips');
       SUGGESTIONS.forEach((t) => {
         const b = document.createElement('button');
@@ -477,6 +578,7 @@
       showNotice('Limite de ' + limits.maxConversations + ' conversas atingido. Exclua uma conversa para abrir outra.');
       return false;
     }
+    forget(oldest.id);
     state.chats = state.chats.filter((c) => c.id !== oldest.id);
     save();
     return true;
@@ -672,9 +774,11 @@
     renderAll(chat.messages.length - 2);
 
     // Só mensagens com conteúdo vão ao servidor; o último item (resposta em branco) fica de fora.
-    const payload = chat.messages.slice(0, -1).filter((m) => m.content || (m.attachments && m.attachments.length)).map((m) => {
+    // Componentes anteriores vão como blocos siart-ui (com as marcações atuais), para a Siart poder atualizá-los quando pedirem.
+    const withUi = (m) => (m.role === 'assistant' && m.ui && m.ui.length && window.SiartGenUI ? (m.content || '') + m.ui.map((c) => '\n\n```siart-ui\n' + JSON.stringify(window.SiartGenUI.snapshot(c)) + '\n```').join('') : m.content);
+    const payload = chat.messages.slice(0, -1).filter((m) => m.content || (m.ui && m.ui.length) || (m.attachments && m.attachments.length)).map((m) => {
       const images = (m.attachments || []).filter((a) => a.dataUrl).map((a) => ({ type: 'image_url', image_url: { url: a.dataUrl } }));
-      return { role: m.role, content: images.length ? [{ type: 'text', text: m.content || 'Analise a imagem enviada.' }, ...images] : m.content };
+      return { role: m.role, content: images.length ? [{ type: 'text', text: m.content || 'Analise a imagem enviada.' }, ...images] : withUi(m) };
     });
     controller = new AbortController();
     try {
@@ -722,6 +826,12 @@
           }
           refreshLast(reply);
           if (event === 'tool.completed' && data.mutated && window.SiartProject) window.SiartProject.onMutation(data.path);
+        } else if (event === 'ui.preparing') {
+          reply.stage = 'Montando componente…'; refreshLast(reply);
+        } else if (event === 'ui.component') {
+          (reply.ui ||= []).push({ ...data.component, state: {} }); refreshLast(reply);
+        } else if (event === 'ui.error') {
+          reply.uiErrors = (reply.uiErrors || 0) + 1; refreshLast(reply);
         } else if (event === 'task.failed') {
           throw Object.assign(new Error(data.message || 'A resposta falhou.'), { isTaskError: true });
         }
@@ -737,7 +847,7 @@
       controller = null;
       setStreaming(false);
       if (window.SiartProject) window.SiartProject.onChatEnd();
-      if (!reply.content && !reply.error && !reply.stopped) reply.error = 'A Siart não retornou conteúdo. Tente novamente.';
+      if (!reply.content && !(reply.ui && reply.ui.length) && !reply.error && !reply.stopped) reply.error = 'A Siart não retornou conteúdo. Tente novamente.';
       chat.updatedAt = Date.now();
       save();
       renderAll();
@@ -1001,7 +1111,7 @@
     if (retryBtn) {
       const chat = active();
       const last = chat && chat.messages[chat.messages.length - 1];
-      if (streaming || !last || !last.error) return;
+      if (streaming || !last || (!last.error && !last.uiErrors)) return;
       chat.messages.pop();
       const asked = chat.messages.pop();
       if (!asked) return;

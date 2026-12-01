@@ -11,6 +11,7 @@ const auth = require('./auth');
 const { createAccounts, EMAIL_RE } = require('./accounts');
 const { PLANS, PRICES, PLAN_ORDER, canUseTier, requiredPlan, effectivePlan } = require('./plans');
 const { whoami } = require('./github');
+const { createChatStore, sanitizeStore } = require('./chats');
 
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MIME = {
@@ -54,6 +55,7 @@ function loadConfig(env = process.env) {
     apiRateMax: num(env.API_RATE_LIMIT_MAX, 240),
     timeoutMs: num(env.UPSTREAM_TIMEOUT_MS, 180_000),
     toolsEnabled: env.TOOLS_ENABLED !== '0',
+    generativeUi: env.GENERATIVE_UI !== '0', // componentes interativos no chat (GENERATIVE_UI=0 desliga)
     maxToolSteps: Math.min(num(env.MAX_TOOL_STEPS, 4), 4),
     dataDir: path.resolve(env.DATA_DIR || path.join(process.cwd(), 'data')),
     accessCode: env.ACCESS_CODE || '',
@@ -121,6 +123,7 @@ function createServer(cfg = loadConfig()) {
   const loginLimiter = createRateLimiter({ max: 10, windowMs: 5 * 60_000 });
   const health = createHealth();
   const accounts = cfg.accounts ? createAccounts({ dataDir: cfg.dataDir, env: cfg.env || process.env, log }) : null;
+  const chatStore = accounts ? createChatStore(cfg.dataDir) : null;
   const workspaces = new Map();
   const tokenToClient = new Map();
   const clientToToken = new Map();
@@ -214,7 +217,7 @@ function createServer(cfg = loadConfig()) {
 
     send('task.started', { tier: tier.id });
     try {
-      await runAgent({ cfg, tier: runTier, githubToken: ghToken, messages: v.messages, userInstructions: typeof body.instructions === 'string' ? body.instructions.slice(0, 3000) : '', voice: body.voice === true, ws: cfg.toolsEnabled && tier.tools ? getWs(cid) : null, send, signal: ac.signal, log, taskId, health });
+      await runAgent({ cfg, tier: runTier, githubToken: ghToken, messages: v.messages, userInstructions: typeof body.instructions === 'string' ? body.instructions.slice(0, 3000) : '', userName: user && user.nickname ? user.nickname : '', voice: body.voice === true, ws: cfg.toolsEnabled && tier.tools ? getWs(cid) : null, send, signal: ac.signal, log, taskId, health });
       send('message.completed');
       send('task.completed');
     } catch (err) {
@@ -373,7 +376,13 @@ function createServer(cfg = loadConfig()) {
         const authed = isAuthed(req);
         if (pathname === '/api/status' && req.method === 'GET') {
           const email = sessionEmail(req);
-          const user = accounts && email ? accounts.getUser(email) : null;
+          // Sessão válida mas sem cadastro (disco do servidor foi apagado): recria a conta gratuita em vez de deslogar.
+          let user = accounts && email ? accounts.getUser(email) : null;
+          if (accounts && email && !user) user = accounts.upsertUser({ email });
+          if (accounts && email) {
+            const raw = auth.parseCookies(req.headers.cookie).siart_session;
+            if (accounts.sessionNeedsRefresh(raw)) auth.appendCookie(res, auth.serializeCookie('siart_session', accounts.signSession(email), { secure: isHttps(req), maxAge: 30 * 86400 }));
+          }
           const plan = accounts ? effectivePlan(user) : 'ultra';
           const tiers = Object.values(cfg.tiers).map((t) => ({
             id: t.id, name: t.name, version: t.version, label: t.label, description: t.description,
@@ -391,7 +400,7 @@ function createServer(cfg = loadConfig()) {
             ...meta, ready: tiers.some((t) => t.available), locked: !authed, tools: cfg.toolsEnabled, tiers, defaultTier: cfg.defaultTier,
             limits: { maxConversations: cfg.maxConversations, maxMessages: (pc && pc.maxMessages) || cfg.maxMessages },
             ...(user ? {
-              account: { email: user.email, name: user.name, picture: user.picture, plan, planUntil: user.planUntil || 0, period: user.period, canceled: Boolean(user.canceled), github: user.github ? { login: user.github.login } : null },
+              account: { email: user.email, name: user.name, nickname: user.nickname || '', picture: user.picture, plan, planUntil: user.planUntil || 0, period: user.period, canceled: Boolean(user.canceled), github: user.github ? { login: user.github.login } : null },
               needsPlanPick: plan === 'free' && !user.planChosen,
               pricing: { order: PLAN_ORDER, prices: PRICES, checkout: Object.fromEntries(Object.keys(cfg.kiwifyLinks).map((k) => [k, true])) },
             } : {}),
@@ -435,8 +444,20 @@ function createServer(cfg = loadConfig()) {
         const email = sessionEmail(req);
 
         if (accounts && email) {
-          const user = accounts.getUser(email);
-          if (!user) { clearSession(req, res); return sendJson(res, 401, { error: 'Sessão expirada.', code: 'auth_required' }); }
+          const user = accounts.getUser(email) || accounts.upsertUser({ email });
+          if (pathname === '/api/profile' && req.method === 'POST') {
+            const b = await readJson(req, res, 2048); if (!b) return;
+            if (typeof b.nickname !== 'string') return sendJson(res, 400, { error: 'Informe como quer ser chamado(a).' });
+            return sendJson(res, 200, { ok: true, nickname: accounts.setNickname(user.email, b.nickname) || '' });
+          }
+          if (pathname === '/api/chats' && req.method === 'GET') return sendJson(res, 200, chatStore.read(cid));
+          if (pathname === '/api/chats' && req.method === 'PUT') {
+            const b = await readJson(req, res, 6 * 1024 * 1024); if (!b) return;
+            const store = sanitizeStore(b);
+            if (!store) return sendJson(res, 400, { error: 'Formato de conversas inválido.' });
+            if (!chatStore.write(cid, store)) return sendJson(res, 413, { error: 'As conversas ficaram grandes demais para sincronizar.' });
+            return sendJson(res, 200, { ok: true });
+          }
           if (pathname === '/api/plan/choose' && req.method === 'POST') {
             const b = await readJson(req, res, 2048); if (!b) return;
             if (b.plan === 'free') { user.planChosen = true; accounts.saveUser(user); return sendJson(res, 200, { ok: true }); }

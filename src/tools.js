@@ -81,8 +81,8 @@ function runTool(ws, name, args) {
   }
 }
 
-function buildSystemPrompt({ tools, voice = false, site = false } = {}) {
-  return promptBuilder({ tools, voice, site, editable: [...EDITABLE] });
+function buildSystemPrompt({ tools, voice = false, site = false, ui = false, userName = '' } = {}) {
+  return promptBuilder({ tools, voice, site, ui, userName, editable: [...EDITABLE] });
 }
 
 module.exports = { TOOLS, MUTATING, runTool, buildSystemPrompt };

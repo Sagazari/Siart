@@ -14,9 +14,9 @@
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
-<script src="/theme-init.js?v=1.7.0"></script>
-<link rel="stylesheet" href="/styles.css?v=1.7.0">
-<link rel="stylesheet" href="/auth.css?v=1.7.0">
+<script src="/theme-init.js?v=1.8.0"></script>
+<link rel="stylesheet" href="/styles.css?v=1.8.0">
+<link rel="stylesheet" href="/auth.css?v=1.8.0">
 </head>
 <body>
 <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
@@ -66,7 +66,7 @@
     <label class="sr" for="chat-search">Buscar conversas</label><input id="chat-search" class="chat-search" type="search" placeholder="Buscar conversas…">
     <nav id="chat-list"></nav>
     <p id="conv-count" class="side-note count"></p>
-    <p class="side-note">As conversas ficam salvas somente neste navegador.</p>
+    <p class="side-note" id="side-note">As conversas ficam salvas somente neste navegador.</p>
   </aside>
   <div id="scrim"></div>
 
@@ -170,6 +170,7 @@
   </div>
   <div id="pane-general" class="set-pane" role="tabpanel" aria-labelledby="tab-general">
     <div class="set-sec"><h3>Conta</h3><div id="acct-box"></div></div>
+    <div class="set-sec" id="nickname-sec" hidden><h3>Como te chamar</h3><label for="nickname-input" class="set-note">Quer que eu te chame como?</label><div class="preferences-row"><input id="nickname-input" type="text" maxlength="40" autocomplete="nickname" placeholder="Seu nome ou apelido"><button class="btn-sm" id="nickname-save" type="button">Salvar</button></div><p id="nickname-status" class="set-note" role="status">Aparece na tela inicial: “Seja bem-vindo(a) Nome!”. Deixe em branco para remover.</p></div>
     <div class="set-sec"><h3>Tema</h3><div class="set-seg" id="theme-seg" role="group" aria-label="Tema"><button type="button" data-theme-choice="dark" aria-pressed="true">Escuro</button><button type="button" data-theme-choice="light" aria-pressed="false">Claro</button><button type="button" data-theme-choice="system" aria-pressed="false">Sistema</button></div></div>
     <div class="set-sec"><h3>Prompt</h3><label for="custom-instructions" class="sr">Como você quer que a Siart responda?</label><textarea id="custom-instructions" rows="5" maxlength="3000" placeholder="Ex.: Prefiro explicações detalhadas, exemplos práticos e respostas em português…"></textarea><p class="set-note">Preferências que a Siart considera em todas as conversas. Ficam salvas neste navegador.</p></div>
     <div class="set-sec"><h3>Voz da Siart</h3><div class="preferences-row"><select id="voice-select"></select><button class="btn-sm" id="voice-test" type="button">Testar voz</button></div><p id="voice-hint" class="p-note"></p></div>
@@ -209,9 +210,10 @@
     <p id="login-err" class="err" role="alert" hidden></p>
   </form>
 </div>
-<script src="/filekinds.js?v=1.7.0"></script>
-<script src="/auth.js?v=1.7.0"></script>
-<script src="/app.js?v=1.7.0"></script>
+<script src="/filekinds.js?v=1.8.0"></script>
+<script src="/auth.js?v=1.8.0"></script>
+<script src="/genui.js?v=1.8.0"></script>
+<script src="/app.js?v=1.8.0"></script>
 <script src="/project.js"></script>
 </body>
 </html>

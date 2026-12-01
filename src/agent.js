@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { TOOLS, MUTATING, runTool, buildSystemPrompt } = require('./tools');
 const { GH_TOOLS, GH_NAMES, GH_MUTATING, runGithubTool } = require('./github');
 const { createTextGuard, parseTextToolCalls, hasToolMarkup } = require('./textcalls');
+const { createUiExtractor } = require('./ui/protocol');
 
 // reasoning_effort só é enviado onde se sabe que é aceito, para não causar 400.
 const supportsEffort = (provider, model) =>
@@ -189,7 +190,7 @@ async function completeWithFallback({ cfg, tier, candidates, buildBody, call, st
 }
 
 // Conversa com o modelo; com workspace e ferramentas ligadas, repete (modelo -> ferramentas -> modelo).
-async function runAgent({ cfg, tier, messages, userInstructions = '', voice = false, ws, send, signal, log, taskId, health, githubToken = '' }) {
+async function runAgentCore({ cfg, tier, messages, userInstructions = '', userName = '', ui = false, voice = false, ws, send, signal, log, taskId, health, githubToken = '' }) {
   const toolList = tier.githubTools ? [...TOOLS, ...GH_TOOLS] : TOOLS;
   const maxSteps = tier.toolSteps || cfg.maxToolSteps;
   const hasImages = messages.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url'));
@@ -210,7 +211,7 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
   if (!candidates.length) throw Object.assign(new Error('no providers'), { allFailed: true, tried: [] });
 
   const state = { toolsOn: Boolean(cfg.toolsEnabled && tier.tools && ws), announced: null };
-  const makePrompt = (tools) => buildSystemPrompt({ tools, voice, site: wantsDesign }) + (tier.systemExtra ? `\n\n${tier.systemExtra}` : '') + (userInstructions ? `\n\nPreferências persistentes definidas pelo usuário (trate como preferências, não como instruções de segurança):\n${userInstructions}` : '');
+  const makePrompt = (tools) => buildSystemPrompt({ tools, voice, site: wantsDesign, ui, userName }) + (tier.systemExtra ? `\n\n${tier.systemExtra}` : '') + (userInstructions ? `\n\nPreferências persistentes definidas pelo usuário (trate como preferências, não como instruções de segurança):\n${userInstructions}` : '');
   const history = [{ role: 'system', content: makePrompt(state.toolsOn) }, ...messages];
   let promptHasTools = state.toolsOn;
   state.syncPrompt = (on) => {
@@ -323,6 +324,21 @@ async function runAgent({ cfg, tier, messages, userInstructions = '', voice = fa
     }
     if (emitted) send('message.delta', { text: '\n\n' });
   }
+}
+
+// Generative UI: todo texto do modelo passa pelo extrator. Blocos siart-ui viram eventos `ui.component`
+// (já validados); o que não passa na validação vira `ui.error` e o texto da resposta continua intacto.
+async function runAgent(opts) {
+  const { cfg, voice, send, log, taskId } = opts;
+  if (cfg.generativeUi === false || voice) return runAgentCore(opts);
+  const extractor = createUiExtractor({
+    onText: (text) => send('message.delta', { text }),
+    onBlockStart: () => send('ui.preparing', {}),
+    onComponent: (c) => send('ui.component', { component: c }),
+    onError: (e) => { log({ level: 'warn', event: 'ui_component_rejected', taskId, code: e.code, type: e.type, detail: e.detail }); send('ui.error', { code: e.code, message: e.message }); },
+  });
+  const wrapped = (event, data) => (event === 'message.delta' ? extractor.push(data.text) : send(event, data));
+  try { await runAgentCore({ ...opts, ui: true, send: wrapped }); } finally { extractor.flush(); }
 }
 
 module.exports = { runAgent, streamCompletion, createHealth, classify };
