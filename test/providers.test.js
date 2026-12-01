@@ -169,7 +169,7 @@ test('provedor que não responde a tempo é trocado; resposta vazia também', as
   const good = await provider((b, q, res) => ok(res, ['certo']));
   const { server, port } = await startApp({
     GROQ_API_KEY: 'k', GROQ_BASE_URL: slow.url, GEMINI_API_KEY: 'g', GEMINI_BASE_URL: empty.url, SAMBANOVA_API_KEY: 'm', SAMBANOVA_BASE_URL: good.url,
-    TIER_MOYENNE_FIRST_BYTE_MS: '300',
+    TIER_MOYENNE: 'groq:openai/gpt-oss-120b,gemini:gemini-2.5-flash,sambanova:gpt-oss-120b', TIER_MOYENNE_FIRST_BYTE_MS: '300',
   });
   try {
     const ev = await events(await chat(port));
@@ -199,7 +199,7 @@ test('falha depois de saída parcial não troca de provedor (evita texto duplica
 test('quando todos falham, devolve all_providers_failed com os motivos e sem vazar detalhes', async () => {
   const a = await provider(fail(500));
   const b = await provider(fail(401));
-  const { server, port } = await startApp({ GROQ_API_KEY: 'k', GROQ_BASE_URL: a.url, GEMINI_API_KEY: 'g', GEMINI_BASE_URL: b.url });
+  const { server, port } = await startApp({ GROQ_API_KEY: 'k', GROQ_BASE_URL: a.url, GEMINI_API_KEY: 'g', GEMINI_BASE_URL: b.url, TIER_MOYENNE: 'groq:openai/gpt-oss-120b,gemini:gemini-2.5-flash,sambanova:gpt-oss-120b' });
   try {
     const ev = await events(await chat(port));
     const failed = ev.find((e) => e.event === 'task.failed');
@@ -219,6 +219,7 @@ test('404 de modelo pausa só aquele modelo; 400 sem ferramentas segue para o pr
   const mis = await provider((b, q, res) => ok(res, ['via sambanova']));
   const { server, port } = await startApp({
     GROQ_API_KEY: 'k', GROQ_BASE_URL: groq.url, GEMINI_API_KEY: 'g', GEMINI_BASE_URL: gem.url, SAMBANOVA_API_KEY: 'm', SAMBANOVA_BASE_URL: mis.url,
+    TIER_BASSE: 'groq:openai/gpt-oss-20b,gemini:gemini-2.5-flash-lite,sambanova:gpt-oss-120b',
   });
   try {
     const ev = await events(await chat(port, { tier: 'basse' })); // basse não usa ferramentas

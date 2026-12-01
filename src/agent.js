@@ -222,7 +222,7 @@ async function runAgentCore({ cfg, tier, messages, userInstructions = '', userNa
   let candidates = expandKeys(tier.chain.filter((c) => cfg.providers[c.provider] && (cfg.providers[c.provider].apiKeys?.length || cfg.providers[c.provider].apiKey)));
   if (hasImages) {
     const gemini = cfg.providers.gemini;
-    candidates = expandKeys(gemini && (gemini.apiKeys?.length || gemini.apiKey) ? [{ provider: 'gemini', model: 'gemini-2.5-flash' }] : []);
+    candidates = expandKeys(gemini && (gemini.apiKeys?.length || gemini.apiKey) ? [{ provider: 'gemini', model: 'gemini-3.6-flash' }, { provider: 'gemini', model: 'gemini-2.5-flash' }] : []);
     if (!candidates.length) throw Object.assign(new Error('Para analisar fotos, configure GEMINI_API_KEY no Render. Os modelos configurados sem visão não conseguem interpretar imagens.'), { allFailed: true, tried: [] });
   }
   if (!candidates.length) throw Object.assign(new Error('no providers'), { allFailed: true, tried: [] });

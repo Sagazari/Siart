@@ -21,9 +21,9 @@ npm test                    # testes automatizados, sem rede externa
 
 Cada nível tem uma **cadeia de provedores** tentada na ordem. Padrões (IDs conferidos nas documentações em 24/11/2026):
 
-- **Absoluty:** Gemini `gemini-2.5-pro` → Groq `openai/gpt-oss-120b` → OpenRouter `qwen/qwen3-coder:free`
-- **Moyenne:** Groq `openai/gpt-oss-120b` → Gemini `gemini-2.5-flash` → OpenRouter `openai/gpt-oss-120b:free`
-- **Basse:** Groq `openai/gpt-oss-20b` → Gemini `gemini-2.5-flash-lite` → OpenRouter `openai/gpt-oss-20b:free`
+- **Absoluty:** Gemini `gemini-3.1-pro-preview` → Gemini `gemini-2.5-pro` → Groq `openai/gpt-oss-120b` → OpenRouter `qwen/qwen3-coder:free`
+- **Moyenne:** Groq `openai/gpt-oss-120b` → Gemini `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-2.5-flash` → OpenRouter `openai/gpt-oss-120b:free`
+- **Basse:** Groq `openai/gpt-oss-20b` → Gemini `gemini-3.5-flash-lite` → `gemini-3.6-flash` → `gemini-2.5-flash-lite` → OpenRouter `openai/gpt-oss-20b:free`
 
 Só entram na cadeia os provedores com chave configurada. Com **apenas a chave da Groq**, os três níveis funcionam, mas Absoluty usa `gpt-oss-120b` com esforço alto, Moyenne a mesma com esforço médio e Basse usa `gpt-oss-20b`. Catálogos de modelos mudam rápido: ajuste com `TIER_ABSOLUTY`, `TIER_MOYENNE` e `TIER_BASSE` (formato `provedor:modelo,provedor:modelo`). Ao iniciar, o servidor avisa no log quando um modelo configurado não aparece na lista do provedor.
 

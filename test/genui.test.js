@@ -336,3 +336,24 @@ test('limite por minuto curto: espera o tempo pedido e tenta de novo em vez de f
     assert.equal(calls, 2);
   } finally { await sv.close(); up.closeAllConnections?.(); up.close(); }
 });
+
+test('Gemini: se o primeiro modelo some (404), o próximo modelo do Gemini assume', async () => {
+  const seen = [];
+  const up = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      const model = JSON.parse(b || '{}').model; seen.push(model);
+      if (model === 'gemini-3.8-flash') { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end('{}'); }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'via ' + model } }] })}\n\n`); res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const sv = await start({ GEMINI_API_KEY: 'g', GEMINI_BASE_URL: `http://127.0.0.1:${up.address().port}/v1` });
+  try {
+    const c = await login(sv.base);
+    const evs = parseSse(await (await post(sv.base, '/api/chat', { messages: [{ role: 'user', content: 'oi' }], tier: 'moyenne' }, c)).text());
+    assert.equal(text(evs), 'via gemini-3.6-flash');
+    assert.deepEqual(seen, ['gemini-3.8-flash', 'gemini-3.6-flash']);
+  } finally { await sv.close(); up.closeAllConnections?.(); up.close(); }
+});
